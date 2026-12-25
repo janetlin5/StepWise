@@ -128,7 +128,7 @@ export async function retrieveLearningMemory({
   accessToken,
   currentProblem,
   studentMessage,
-  clientProfile,
+  clientProfile: _untrustedClientProfile,
 }: {
   userId: string;
   accessToken: string | null;
@@ -143,7 +143,7 @@ export async function retrieveLearningMemory({
   );
 
   const [
-    { data: profileRow },
+    { data: profileRow, error: profileReadError },
     { data: recentSummaries },
     { data: recentSignals },
     { data: recentMemories },
@@ -178,34 +178,33 @@ export async function retrieveLearningMemory({
         .limit(20),
     ]);
 
+  if (profileReadError) throw new Error("Unable to load account learning profile.");
+  // Account memory must originate from the database, never a client snapshot.
   const storedProfile = (profileRow?.profile ?? {}) as Partial<LearningProfile>;
   const mergedProfile: Partial<LearningProfile> = {
     ...defaultProfile,
-    ...clientProfile,
     ...storedProfile,
     preferredTutoringStyle:
       profileRow?.preferred_tutoring_style ||
       storedProfile.preferredTutoringStyle ||
-      clientProfile.preferredTutoringStyle,
+      defaultProfile.preferredTutoringStyle,
     pacingPreference:
       profileRow?.pacing_preference ||
       storedProfile.pacingPreference ||
-      clientProfile.pacingPreference,
+      defaultProfile.pacingPreference,
     independenceLevel:
       profileRow?.independence_level ||
       storedProfile.independenceLevel ||
-      clientProfile.independenceLevel,
+      defaultProfile.independenceLevel,
     currentSubject:
       currentTopic.topic ||
       storedProfile.currentSubject ||
-      clientProfile.currentSubject ||
       defaultProfile.currentSubject,
     recentConcepts: uniqueLimited(
       [
         currentTopic.subtopic,
         ...((profileRow?.recently_practiced_topics as string[] | null) ?? []),
         ...(storedProfile.recentConcepts ?? []),
-        ...(clientProfile.recentConcepts ?? []),
       ],
       8
     ),
@@ -465,7 +464,7 @@ export async function recordLearningMemoryEvent(input: LearningMemoryInput) {
     lastUpdated: now,
   };
 
-  await supabase.from("learning_profiles").upsert(
+  const { error: profileError } = await supabase.from("learning_profiles").upsert(
     {
       user_id: input.userId,
       profile: updatedProfile,
@@ -485,6 +484,7 @@ export async function recordLearningMemoryEvent(input: LearningMemoryInput) {
     },
     { onConflict: "user_id" }
   );
+  if (profileError) throw new Error("Unable to persist account learning profile.");
 
   await updateOwnedSession(supabase, "learning_sessions", sessionId, input.userId,
     {

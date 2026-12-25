@@ -469,8 +469,10 @@ export async function POST(request: Request) {
     const practiceType =
       truncateText(body.practiceType?.trim() ?? "", MAX_PRACTICE_FIELD_CHARS) ||
       "Warm-Up Practice";
-    let learningProfile: Partial<LearningProfile> = body.learningProfile ?? {};
+    // Never accept a client-supplied account profile as authoritative.
+    let learningProfile: Partial<LearningProfile> = user ? {} : body.learningProfile ?? {};
     const tutoringSignals = sanitizeTutoringSignals(body.tutoringSignals) as TutoringSignals;
+    let accountMemoryRetrieved = false;
     let persistentMemorySummary =
       "No persistent account memory available for this request.";
     let activeSessionId = body.sessionId;
@@ -612,6 +614,7 @@ export async function POST(request: Request) {
       }
 
       if (memoryOutcome.ok) {
+        accountMemoryRetrieved = true;
         learningProfile = memoryOutcome.retrievedMemory.profile;
         persistentMemorySummary = memoryOutcome.retrievedMemory.promptSummary;
       } else {
@@ -678,7 +681,7 @@ export async function POST(request: Request) {
         console.error("Usage event save error:", error);
       });
 
-      const memoryWrite = recordLearningMemoryEvent({
+      const memoryWrite = (accountMemoryRetrieved ? recordLearningMemoryEvent({
         userId: user.id,
         accessToken,
         sessionId: activeSessionId!,
@@ -692,7 +695,7 @@ export async function POST(request: Request) {
         tutoringState: evaluatedCompletion ? "COMPLETION" : "GUIDED",
         mistakePatterns,
         conversationHistory,
-      }).catch((error: unknown) => {
+      }) : Promise.resolve()).catch((error: unknown) => {
         saved = false;
         console.error("Learning memory save error:", error);
       });

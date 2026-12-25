@@ -15,8 +15,6 @@ import BrandLogo from "@/components/BrandLogo";
 import HelpFeedbackButton from "@/components/HelpFeedbackButton";
 import {
   createDefaultLearningProfile,
-  loadLearningProfile,
-  saveLearningProfile,
   updateLearningProfile,
 } from "@/lib/learningProfile";
 import type { LearningProfile, ProblemSource } from "@/lib/learningProfile";
@@ -855,7 +853,6 @@ export default function DemoPage() {
   );
   const [isLoggedIn, setIsLoggedIn] = useState(false);
   const [currentUserId, setCurrentUserId] = useState<string | null>(null);
-  const [profileSyncReady, setProfileSyncReady] = useState(false);
   const [serverLimitReached, setServerLimitReached] = useState(false);
   const [serverLimitMessage, setServerLimitMessage] = useState("");
   const [hintRequests, setHintRequests] = useState(0);
@@ -883,10 +880,6 @@ export default function DemoPage() {
     useState<ConfidenceLevel | null>(null);
 
   useEffect(() => {
-    setLearningProfile(loadLearningProfile());
-  }, []);
-
-  useEffect(() => {
     if (typeof window === "undefined") return;
 
     const params = new URLSearchParams(window.location.search);
@@ -897,39 +890,8 @@ export default function DemoPage() {
     }
   }, []);
 
-  useEffect(() => {
-    saveLearningProfile(learningProfile);
-
-    if (!currentUserId || !profileSyncReady) return;
-
-    const syncTimer = window.setTimeout(() => {
-      void supabase.from("learning_profiles").upsert(
-        {
-          user_id: currentUserId,
-          profile: learningProfile,
-          preferred_tutoring_style: learningProfile.preferredTutoringStyle,
-          pacing_preference: learningProfile.pacingPreference,
-          independence_level: learningProfile.independenceLevel,
-          hint_detail_preference:
-            learningProfile.hintUsageFrequency === "high"
-              ? "more scaffolded"
-              : learningProfile.independenceLevel === "mostly_independent"
-                ? "concise"
-                : "balanced",
-          confidence_by_topic: learningProfile.confidenceByTopic,
-          recently_practiced_topics: learningProfile.recentConcepts.slice(0, 8),
-          evidence_count:
-            learningProfile.problemHistory.length +
-            learningProfile.tutoringStateHistory.length +
-            learningProfile.completedProblems,
-          updated_at: new Date().toISOString(),
-        },
-        { onConflict: "user_id" }
-      );
-    }, 500);
-
-    return () => window.clearTimeout(syncTimer);
-  }, [learningProfile, currentUserId, profileSyncReady]);
+  // Account learning profiles are server-owned. Local adaptation stays in memory
+  // and is never uploaded as a database record or shared across accounts.
 
   useEffect(() => {
     return () => {
@@ -955,17 +917,15 @@ export default function DemoPage() {
       if (previousUser !== userId) {
         setServerLimitReached(false);
         setServerLimitMessage("");
+        setLearningProfile(createDefaultLearningProfile());
       }
       transcriptAuthRef.current = userId;
       setIsLoggedIn(Boolean(session?.access_token));
       setCurrentUserId(userId);
-      setProfileSyncReady(false);
       if (userId) {
         setAnonymousStorageReady(false);
         try { clearAnonymousTranscript(window.sessionStorage); } catch { /* Unavailable storage. */ }
-        void loadRemoteLearningProfile(userId).finally(() => {
-          if (active) setProfileSyncReady(true);
-        });
+        if (previousUser !== userId) void loadRemoteLearningProfile(userId, () => active && transcriptAuthRef.current === userId);
         const resumeSessionId = getSessionIdFromUrl();
         if (resumeSessionId) void loadConversation(resumeSessionId);
       } else {
@@ -1023,14 +983,14 @@ export default function DemoPage() {
     return new URLSearchParams(window.location.search).get("sessionId") ?? "";
   }
 
-  async function loadRemoteLearningProfile(userId: string) {
+  async function loadRemoteLearningProfile(userId: string, stillCurrent: () => boolean) {
     const { data } = await supabase
       .from("learning_profiles")
       .select("profile")
       .eq("user_id", userId)
       .maybeSingle();
 
-    if (data?.profile) {
+    if (stillCurrent() && data?.profile) {
       setLearningProfile({
         ...createDefaultLearningProfile(),
         ...(data.profile as Partial<LearningProfile>),
@@ -1966,7 +1926,7 @@ export default function DemoPage() {
           targetPrompt,
           cropRegion,
           sessionId,
-          learningProfile,
+          learningProfile: isLoggedIn ? undefined : learningProfile,
           conversationHistory: messages.map((message) => ({
             role: message.role,
             content: message.content,
@@ -2548,7 +2508,7 @@ export default function DemoPage() {
             sessionId,
             worksheetContext: activeWorksheetContext,
             ...options,
-            learningProfile,
+            learningProfile: isLoggedIn ? undefined : learningProfile,
             tutoringSignals: {
               ...currentTutoringSignals,
               activeConfusionSignal:

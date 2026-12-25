@@ -298,7 +298,6 @@ export async function POST(request: Request) {
       MAX_TARGET_PROMPT_CHARS
     );
     const cropRegion = sanitizeCropRegion(body.cropRegion);
-    const learningProfile = body.learningProfile;
     // Same runtime role validation as demo-help: injected system entries
     // must never reach the model.
     const conversationHistory = sanitizeConversationHistory(body.conversationHistory);
@@ -310,6 +309,8 @@ export async function POST(request: Request) {
     const visionTargetPrompt = equationCheck ? equationTarget(targetPrompt) : coordinateCheck ? coordinateTarget(targetPrompt) : targetPrompt;
     const accessToken = getBearerToken(request);
     const user = await getAuthenticatedUser(accessToken);
+    // Account profile data is not accepted from the browser.
+    const learningProfile = user ? undefined : body.learningProfile;
     const anonymousUsage = user ? null : checkAnonymousDemoUsage(request);
 
 
