@@ -19,25 +19,18 @@ export default function NewAssignmentPage() {
       return;
     }
 
-    const {
-      data: { user },
-      error: userError,
-    } = await supabase.auth.getUser();
-
-    if (userError || !user) {
-      setMessage("You must be logged in.");
-      return;
-    }
-
-    const { error } = await supabase.from("assignments").insert({
-      user_id: user.id,
-      title: trimmedTitle,
-      course: "Algebra 1",
-      due_date: dueDate || null,
-    });
-
-    if (error) {
-      setMessage(error.message);
+    try {
+      const { data: { session } } = await supabase.auth.getSession();
+      if (!session) { setMessage("You must be logged in."); return; }
+      const response = await fetch("/api/assignments", {
+        method: "POST",
+        headers: { "Content-Type": "application/json", Authorization: "Bearer " + session.access_token },
+        body: JSON.stringify({ action: "create", title: trimmedTitle, dueDate }),
+      });
+      const result = await response.json();
+      if (!response.ok) { setMessage(result.error || "Could not save assignment."); return; }
+    } catch {
+      setMessage("Could not save assignment. Please retry.");
       return;
     }
 
