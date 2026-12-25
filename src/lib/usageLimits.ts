@@ -1,5 +1,6 @@
 import { createClient } from "@supabase/supabase-js";
 import type { User } from "@supabase/supabase-js";
+import { deploymentMode, serverSupabaseConfig } from "./deploymentIsolation";
 
 export type UsageEventType =
   | "ai_message"
@@ -138,9 +139,12 @@ export async function recordUsageEvent({
 }
 
 export function createSupabaseServerClient(accessToken: string | null) {
-  const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL;
-  const serviceRoleKey = process.env.SUPABASE_SERVICE_ROLE_KEY;
-  const anonKey = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
+  const { url: supabaseUrl, anonKey, serviceRoleKey } = serverSupabaseConfig(
+    deploymentMode(process.env),
+    process.env.NEXT_PUBLIC_SUPABASE_URL,
+    process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY,
+    process.env.SUPABASE_SERVICE_ROLE_KEY
+  );
   const supabaseKey = serviceRoleKey || anonKey;
   const shouldUseUserTokenForRls = Boolean(accessToken && !serviceRoleKey);
 

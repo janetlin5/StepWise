@@ -1,0 +1,26 @@
+import { NextResponse } from "next/server";
+import { deploymentMode, serverSupabaseConfig } from "@/lib/deploymentIsolation";
+import { createSupabaseServerClient } from "@/lib/usageLimits";
+
+export const dynamic = "force-dynamic";
+
+// Preview-only, read-only and no AI calls. Returns no secrets or row data.
+export async function GET() {
+  const response = (body: object, status: number) =>
+    NextResponse.json(body, { status, headers: { "Cache-Control": "no-store" } });
+  try {
+    if (deploymentMode(process.env) !== "preview") return response({ ok: false }, 404);
+    const config = serverSupabaseConfig("preview", process.env.NEXT_PUBLIC_SUPABASE_URL,
+      process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY, process.env.SUPABASE_SERVICE_ROLE_KEY);
+    const settings = await fetch(config.url + "/auth/v1/settings", {
+      headers: { apikey: config.anonKey }, cache: "no-store", redirect: "error",
+      signal: AbortSignal.timeout(5000),
+    });
+    if (!settings.ok) return response({ ok: false }, 503);
+    const { error } = await createSupabaseServerClient(null).from("profiles").select("id", { head: true }).limit(1);
+    if (error) return response({ ok: false }, 503);
+    return response({ ok: true, environment: "preview", database: "staging", paidAi: "disabled" }, 200);
+  } catch {
+    return response({ ok: false }, 503);
+  }
+}

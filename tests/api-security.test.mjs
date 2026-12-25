@@ -163,6 +163,14 @@ function loadRoute(name) {
   const require = createRequire(import.meta.url);
   new Function('exports', 'require', js)(exports, (id) => {
     if (id === '@/lib/apiSecurity') return api;
+    if (id === '@/lib/deploymentIsolation') {
+      const guard = {};
+      const code = ts.transpileModule(fs.readFileSync('src/lib/deploymentIsolation.ts','utf8'), {
+        compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 }
+      }).outputText;
+      new Function('exports', 'require', code)(guard, require);
+      return guard;
+    }
     if (id === 'next/server') return require('next/server');
     // These rejection paths must not use auth, storage, or the model.
     return new Proxy({}, { get: (_, key) => {

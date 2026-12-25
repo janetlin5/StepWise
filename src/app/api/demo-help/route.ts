@@ -1,3 +1,4 @@
+import { paidAiAllowed } from "@/lib/deploymentIsolation";
 import { authorizeSession } from "@/lib/sessionOwnership";
 import { ApiInputError, readJsonObject, requireTextWithinLimit, validateLearningProfile, sanitizeTutoringSignals } from "@/lib/apiSecurity";
 import { evaluateEquationAnswer } from "@/lib/equationGrading";
@@ -432,6 +433,10 @@ export async function POST(request: Request) {
         message: getOffTopicRedirect(studentMessage),
         topicClassification,
       });
+    }
+
+    if (!paidAiAllowed(process.env)) {
+      return NextResponse.json({ message: "Paid AI is disabled in Preview." }, { status: 503 });
     }
 
     if (!process.env.OPENAI_API_KEY) {

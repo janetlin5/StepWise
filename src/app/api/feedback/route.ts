@@ -1,7 +1,7 @@
 import { ApiInputError, readJsonObject } from "@/lib/apiSecurity";
-import { createClient } from "@supabase/supabase-js";
 import { NextResponse } from "next/server";
 import {
+  createSupabaseServerClient,
   getAuthenticatedUser,
   getBearerToken,
 } from "@/lib/usageLimits";
@@ -71,7 +71,7 @@ export async function POST(request: Request) {
 
     const accessToken = getBearerToken(request);
     const user = await getAuthenticatedUser(accessToken);
-    const supabase = createFeedbackClient(accessToken);
+    const supabase = createSupabaseServerClient(accessToken);
     const { error } = await supabase.from("feedback_events").insert({
       user_id: user?.id ?? null,
       category,
@@ -114,28 +114,3 @@ export async function POST(request: Request) {
   }
 }
 
-function createFeedbackClient(accessToken: string | null) {
-  const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL;
-  const serviceRoleKey = process.env.SUPABASE_SERVICE_ROLE_KEY;
-  const anonKey = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
-  const supabaseKey = serviceRoleKey || anonKey;
-  const shouldUseUserTokenForRls = Boolean(accessToken && !serviceRoleKey);
-
-  if (!supabaseUrl || !supabaseKey) {
-    throw new Error("Supabase environment variables are not configured.");
-  }
-
-  return createClient(supabaseUrl, supabaseKey, {
-    auth: {
-      persistSession: false,
-      autoRefreshToken: false,
-    },
-    global: shouldUseUserTokenForRls
-      ? {
-          headers: {
-            Authorization: `Bearer ${accessToken}`,
-          },
-        }
-      : undefined,
-  });
-}
