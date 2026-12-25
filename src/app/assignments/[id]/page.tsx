@@ -145,7 +145,7 @@ export default function AssignmentDetailPage() {
   }
 
   function normalizeProblemText(text: string) {
-    return text.toLowerCase().trim().replace(/\s+/g, " ");
+    return text.replace(/^ +| +$/g, "");
   }
 
   function formatDate(date: string | null) {
