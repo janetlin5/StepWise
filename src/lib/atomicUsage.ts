@@ -24,7 +24,7 @@ const usd = (input: number, cached: number, output: number, rate: Rate) => {
   const numerator = BigInt(input-cached)*BigInt(rate.inputMicrousdPerMillion)
     + BigInt(cached)*BigInt(rate.cachedInputMicrousdPerMillion)
     + BigInt(output)*BigInt(rate.outputMicrousdPerMillion);
-  const value = Number((numerator+999999n)/1000000n);
+  const value = Number((numerator+BigInt(999999))/BigInt(1000000));
   if (!Number.isSafeInteger(value)) throw unavailable();
   return value;
 };
