@@ -327,7 +327,7 @@ export async function POST(request: Request) {
       });
     }
 
-    if (!user) return NextResponse.json({ message: "Sign in to use paid AI homework analysis." }, { status: 401 });
+    if (!user || user.is_anonymous) return NextResponse.json({ message: "Sign in to use paid AI homework analysis." }, { status: 401 });
     mark("authentication_and_usage");
     if (user) {
       sessionId = await authorizeSession(createSupabaseServerClient(accessToken), sessionId, user.id);

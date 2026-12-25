@@ -17,8 +17,16 @@ export async function GET() {
       signal: AbortSignal.timeout(5000),
     });
     if (!settings.ok) return response({ ok: false }, 503);
-    const { error } = await createSupabaseServerClient(null).from("profiles").select("id", { head: true }).limit(1);
+    const server = createSupabaseServerClient(null);
+    const { error } = await server.from("profiles").select("id", { head: true }).limit(1);
     if (error) return response({ ok: false }, 503);
+    // Deliberately invalid action is rejected before locks, writes or provider use.
+    // This verifies the real PostgREST RPC is installed and reachable by the server.
+    const probe = await server.rpc("stepwise_transition_usage", {
+      p_action: "health_probe", p_user_id: null, p_request_id: null,
+      p_event_type: null, p_fingerprint: null,
+    });
+    if (probe.error?.code !== "22023") return response({ ok: false }, 503);
     return response({ ok: true, environment: "preview", database: "staging", paidAi: "disabled" }, 200);
   } catch {
     return response({ ok: false }, 503);

@@ -47,6 +47,18 @@ begin
  if (select reserved_microusd from stepwise_usage.budget_windows) is distinct from 1900::bigint or (select spent_microusd from stepwise_usage.budget_windows) is distinct from 200::bigint then raise exception 'budget mismatch'; end if;
  if (select reserved_count from stepwise_usage.usage_counters where user_id=u and event_type='ai_message') is distinct from 19::bigint or (select consumed_count from stepwise_usage.usage_counters where user_id=u and event_type='ai_message') is distinct from 1::bigint then raise exception 'counter mismatch'; end if;
 end $$;
+-- A settled provider overage must not allow another reserved request to start.
+do $$
+declare u uuid:='a0000000-0000-4000-8000-000000000071'; k uuid; l uuid; f bytea:=decode(repeat('ab',32),'hex');
+begin
+ select request_id into k from stepwise_usage.usage_events where user_id=u and status='reserved' order by request_id limit 1;
+ select request_id into l from stepwise_usage.usage_events where user_id=u and status='reserved' and request_id<>k order by request_id limit 1;
+ if public.stepwise_transition_usage('claim',u,k,'ai_message',f,p_provider=>'mock',p_model=>'mock')->>'decision' is distinct from 'claimed' then raise exception 'claim before overage'; end if;
+ if public.stepwise_transition_usage('complete',u,k,'ai_message',f,p_actual=>600,p_input_tokens=>1,p_output_tokens=>1)->>'decision' is distinct from 'completed' then raise exception 'overage settlement'; end if;
+ if (select spent_microusd from stepwise_usage.budget_windows) is distinct from 800::bigint then raise exception 'overage unrecorded'; end if;
+ if public.stepwise_transition_usage('claim',u,l,'ai_message',f,p_provider=>'mock',p_model=>'mock')->>'decision' is distinct from 'budget_exceeded' then raise exception 'claim after overage'; end if;
+ if public.stepwise_transition_usage('release',u,l,'ai_message',f)->>'decision' is distinct from 'released' then raise exception 'blocked claim release'; end if;
+end $$;
 reset role;
 do $$ begin
  begin

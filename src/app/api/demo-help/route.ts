@@ -473,7 +473,7 @@ export async function POST(request: Request) {
     let activeSessionId = body.sessionId;
     let worksheetContext = normalizeWorksheetContext(body.worksheetContext);
     const anonymousUsage = user ? null : checkAnonymousDemoUsage(request);
-    if (!user) return NextResponse.json({ message: "Sign in to use paid AI tutoring." }, { status: 401 });
+    if (!user || user.is_anonymous) return NextResponse.json({ message: "Sign in to use paid AI tutoring." }, { status: 401 });
 
     if (user) {
       activeSessionId = await authorizeSession(createSupabaseServerClient(accessToken), activeSessionId, user.id);

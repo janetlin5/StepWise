@@ -91,8 +91,15 @@ test('billable routes are wired to atomic meter, not legacy check/insert',()=>{
   const route=fs.readFileSync(`src/app/api/${name}/route.ts`,'utf8');
   assert.match(route,/prepareAtomicUsage\(/);assert.match(route,/usageScope\.meter\(/);
   assert.doesNotMatch(route,/checkUsageLimit|recordUsageEvent/);
-  assert.match(route,/if \(!user\) return NextResponse\.json/);
+  assert.match(route,/if \(!user \|\| user\.is_anonymous\) return NextResponse\.json/);
  }
  const browser=fs.readFileSync('src/app/demo/page.tsx','utf8');
  assert.equal((browser.match(/"Idempotency-Key": requestId/g)||[]).length,2);
+});
+
+test('claim denied by an intervening budget overage releases unused reservation',async()=>{
+ const h=harness({claim:'budget_exceeded'}),scope=await h.start();
+ await assert.rejects(scope.call(async()=>{throw Error('should not dispatch')},props));
+ await scope.finish();
+ assert.deepEqual(h.actions.map(a=>a.p_action),['reserve','claim','release']);
 });

@@ -114,7 +114,7 @@ export async function beginUsageScope({rpc,policy,maxCalls,maxOutputTokens}:{
         const result=await rpc({p_action:"claim",p_provider:"openai",p_model:model});
         if (result.decision!=="claimed") {
           // Never take over a reservation marked as another execution's work.
-          if(result.decision==="expired") claimAttempted=false;
+          if(result.decision==="expired" || result.decision==="budget_exceeded") claimAttempted=false;
           else abandoned=true;
           throw unavailable();
         }

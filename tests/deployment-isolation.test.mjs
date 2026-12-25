@@ -101,7 +101,7 @@ test('health check is preview-only and does not touch network on wrong configura
   let calls = 0;
   try {
     globalThis.fetch = async () => {calls++; return new Response('{}',{status:200});};
-    const client = {from(){calls++;return {select(){return {limit:async()=>({error:null})};}};}};
+    const client = {from(){calls++;return {select(){return {limit:async()=>({error:null})};}};},rpc:async(name,args)=>{calls++;assert.equal(name,'stepwise_transition_usage');assert.equal(args.p_action,'health_probe');return {error:{code:'22023'}};}};
     const route = load('src/app/api/preview-health/route.ts',id => {
       if(id==='@/lib/deploymentIsolation')return g;
       if(id==='@/lib/usageLimits')return {createSupabaseServerClient:()=>client};
@@ -116,7 +116,7 @@ test('health check is preview-only and does not touch network on wrong configura
     const res=await route.GET();
     assert.equal(res.status,200);
     assert.deepEqual(await res.json(),{ok:true,environment:'preview',database:'staging',paidAi:'disabled'});
-    assert.equal(calls,2);
+    assert.equal(calls,3);
   } finally {
     globalThis.fetch=originalFetch;
     for (const key of Object.keys(process.env)) if (!(key in saved)) delete process.env[key];

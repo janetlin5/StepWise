@@ -36,6 +36,7 @@ jobs:
           psql -X -v ON_ERROR_STOP=1 -f supabase/tests/reconstruct_current.sql
           psql -X -v ON_ERROR_STOP=1 -f supabase/migrations/20261225191649_stepwise_1b1_secure_usage_foundation.sql
           psql -X -v ON_ERROR_STOP=1 -f supabase/migrations/20261225200838_stepwise_1b2_atomic_usage_lifecycle.sql
+          psql -X -v ON_ERROR_STOP=1 -f supabase/migrations/20261225213626_stepwise_1b2_claim_budget_recheck.sql
       - name: Replay historical migrations and compare schemas
         run: |
           createdb stepwise_replay

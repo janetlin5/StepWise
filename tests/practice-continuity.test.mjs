@@ -7,24 +7,30 @@ import { createRequire } from 'node:module';
 const nativeRequire = createRequire(import.meta.url);
 function harness(model, options = {}) {
   const cache = new Map();
+  const signedIn=options.signedIn!==false;
+  const fallbackDb={from(){const q={select(){return q},eq(){return q},maybeSingle:async()=>({data:null,error:null}),insert:async()=>({error:null}),update(){return q},then(resolve){resolve({error:null})}};return q;}};
   function load(path) {
     if (cache.has(path)) return cache.get(path);
     const exports = {};
     cache.set(path, exports);
     const js = ts.transpileModule(fs.readFileSync(path, 'utf8'), { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 } }).outputText;
     new Function('exports', 'require', js)(exports, id => {
-      if (id === 'openai') return { default: class { chat = { completions: { create: model } }; } };
+      if (id === 'server-only') return {};
+      if (id === 'openai') return { default: class { chat = { completions: { create: async input => ({...await model(input),model:input.model,usage:{prompt_tokens:20,completion_tokens:10}}) } }; } };
+      if (id === '@/lib/atomicUsage') {
+        const actual=load('src/lib/atomicUsage.ts');
+        return {...actual,prepareAtomicUsage: async ({models,maxCalls,maxOutputTokens})=>actual.beginUsageScope({maxCalls,maxOutputTokens,policy:{version:'mock',models:Object.fromEntries(models.map(name=>[name,{maxInputTokens:10000,inputMicrousdPerMillion:1000000,cachedInputMicrousdPerMillion:1000000,outputMicrousdPerMillion:1000000,responseModels:[name]}]))},rpc:async({p_action})=>({decision:({reserve:options.reserveDecision??'reserved',claim:'claimed',complete:'completed',release:'released',uncertain:'uncertain'})[p_action]})})};
+      }
       if (id === '@/lib/usageLimits') return {
-        getAuthenticatedUser: async () => options.signedIn ? { id: 'owner' } : null,
+        getAuthenticatedUser: async () => signedIn ? { id: 'owner' } : null,
         getBearerToken: () => undefined,
-        checkUsageLimit: async () => ({ allowed: true }), recordUsageEvent: async () => {},
-        createSupabaseServerClient: () => options.db,
+        createSupabaseServerClient: () => options.db??fallbackDb,
       };
-      if (id === '@/lib/sessionOwnership' && options.signedIn) return { authorizeSession: async () => '11111111-1111-4111-8111-111111111111' };
-      if (id === '@/lib/learningMemory' && options.signedIn) return {
+      if (id === '@/lib/sessionOwnership' && signedIn) return { authorizeSession: async () => '11111111-1111-4111-8111-111111111111' };
+      if (id === '@/lib/learningMemory' && signedIn) return {
         ensureLearningSession: async () => ({ sessionId: '11111111-1111-4111-8111-111111111111' }),
         retrieveLearningMemory: async () => ({ profile: load('src/lib/learningProfile.ts').createDefaultLearningProfile(), promptSummary: '' }),
-        recordLearningMemoryEvent: async input => options.memoryEvents.push(input),
+        recordLearningMemoryEvent: async input => options.memoryEvents?.push(input),
       };
       if (id.startsWith('./')) return load(pathUtil.join(pathUtil.dirname(path), `${id}.ts`));
       if (id.startsWith('@/')) return load(`src/${id.slice(2)}.ts`);
@@ -122,4 +128,13 @@ test('signed-in practice persists the active pin and removes stale worksheet con
   assert.equal(row.metadata.worksheetContext, null);
   assert.equal(memoryEvents[0].problem, row.current_problem);
   assert.notEqual(memoryEvents[0].tutoringState, 'COMPLETION');
+});
+
+test('anonymous or budget-denied practice cannot invoke a provider',async()=>{
+ let calls=0;
+ const model=async()=>{calls++;throw Error('unexpected provider call');};
+ const body={mode:'generate_practice',message:'Generate algebra practice',currentProblem:'3x+5=17'};
+ assert.equal((await harness(model,{signedIn:false}).POST(request(body))).status,401);
+ assert.equal((await harness(model,{reserveDecision:'budget_exceeded'}).POST(request(body))).status,503);
+ assert.equal(calls,0);
 });
