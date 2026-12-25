@@ -1,0 +1,40 @@
+name: Database regression
+on:
+  pull_request:
+  push:
+    branches: [codex/schema-integrity-1a]
+permissions:
+  contents: read
+jobs:
+  database-regression:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_PASSWORD: disposable-ci-only
+          POSTGRES_DB: stepwise_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd pg_isready
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      PGHOST: localhost
+      PGPORT: 5432
+      PGUSER: postgres
+      PGPASSWORD: disposable-ci-only
+      PGDATABASE: stepwise_test
+    steps:
+      - uses: actions/checkout@v4
+      - name: Reconstruct current database
+        run: |
+          psql -X -v ON_ERROR_STOP=1 -f supabase/tests/auth_fixture.sql
+          psql -X -v ON_ERROR_STOP=1 -f supabase/tests/reconstruct_current.sql
+      - name: Ownership regression
+        run: psql -X -v ON_ERROR_STOP=1 -f supabase/tests/ownership_regression.sql
+      - name: Concurrent transactions
+        run: bash supabase/tests/concurrency.sh
