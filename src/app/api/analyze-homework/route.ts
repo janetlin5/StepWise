@@ -1,4 +1,5 @@
 import { paidAiAllowed } from "@/lib/deploymentIsolation";
+import { AtomicUsageError, prepareAtomicUsage, type AtomicUsageScope } from "@/lib/atomicUsage";
 import { authorizeSession, updateOwnedSession } from "@/lib/sessionOwnership";
 import { ApiInputError, readJsonObject, requireTextWithinLimit, validateLearningProfile } from "@/lib/apiSecurity";
 import { evaluateEquationAnswer, submittedEquation, equationTarget } from "@/lib/equationGrading";
@@ -12,11 +13,9 @@ import {
   checkAnonymousDemoUsage,
 } from "@/lib/anonymousDemoLimit";
 import {
-  checkUsageLimit,
   createSupabaseServerClient,
   getAuthenticatedUser,
   getBearerToken,
-  recordUsageEvent,
 } from "@/lib/usageLimits";
 import {
   isAllowedRequestOrigin,
@@ -229,6 +228,7 @@ export async function POST(request: Request) {
   const requestId = crypto.randomUUID();
   const startedAt = performance.now();
   let previousMark = startedAt;
+  let usageScope: AtomicUsageScope | undefined;
   const mark = (stage: string) => {
     const now = performance.now();
     console.info("Homework analysis timing", {
@@ -327,47 +327,16 @@ export async function POST(request: Request) {
       });
     }
 
-    if (user) {
-      const usageCheck = await checkUsageLimit({
-        userId: user.id,
-        eventType: "upload_analysis",
-        accessToken,
-      });
-
-      if (!usageCheck.allowed) {
-        return NextResponse.json(
-          {
-            message:
-              usageCheck.message ||
-              "You've reached today's free homework upload limit. Come back later or create an account to keep learning.",
-            used: usageCheck.used,
-            limit: usageCheck.limit,
-            resetAt: usageCheck.resetAt,
-          },
-          { status: 403 }
-        );
-      }
-    } else if (anonymousUsage && !anonymousUsage.allowed) {
-      return NextResponse.json(
-        {
-          message: anonymousUsage.message,
-          used: anonymousUsage.used,
-          limit: anonymousUsage.limit,
-        },
-        { status: 403 }
-      );
-    }
-
+    if (!user) return NextResponse.json({ message: "Sign in to use paid AI homework analysis." }, { status: 401 });
     mark("authentication_and_usage");
     if (user) {
       sessionId = await authorizeSession(createSupabaseServerClient(accessToken), sessionId, user.id);
     }
 
-    const openai = new OpenAI({
-      apiKey: process.env.OPENAI_API_KEY,
-      timeout: 45000,
-      maxRetries: 0,
-    });
+    const visionModel = process.env.OPENAI_VISION_MODEL ?? process.env.OPENAI_MODEL ?? "gpt-4.1";
+    usageScope = await prepareAtomicUsage({request,userId:user.id,eventType:"upload_analysis",payload:body,
+      models:[...new Set([visionModel,process.env.OPENAI_MODEL ?? "gpt-4.1-mini"])],maxCalls:2,maxOutputTokens:3000});
+    const openai = usageScope.meter(new OpenAI({apiKey:process.env.OPENAI_API_KEY,timeout:45000,maxRetries:0}));
 
     const completion = await openai.chat.completions.create({
       model:
@@ -449,6 +418,7 @@ ${exactCheck ? "Extract the original problem only. Do not solve or evaluate answ
         },
       ],
       temperature: 0.25,
+      max_completion_tokens: 3000,
       response_format: { type: "json_object" },
     });
 
@@ -469,13 +439,8 @@ ${exactCheck ? "Extract the original problem only. Do not solve or evaluate answ
       analysis.message = buildAnswerEvaluationMessage(analysis.answerEvaluation, { includeExplanation: true });
     }
 
+    await usageScope.finish();
     if (user) {
-      await recordUsageEvent({
-        userId: user.id,
-        eventType: "upload_analysis",
-        accessToken,
-      });
-
       try {
         await persistWorksheetContext({
           accessToken,
@@ -511,9 +476,11 @@ ${exactCheck ? "Extract the original problem only. Do not solve or evaluate answ
 
     return response;
   } catch (error) {
+    if (usageScope) await usageScope.finish().catch(() => {});
     if (error instanceof ApiInputError) {
       return NextResponse.json({ message: error.message }, { status: error.status });
     }
+    if (error instanceof AtomicUsageError) return NextResponse.json({message:error.message},{status:error.status});
     mark("failed");
     const timeout = error instanceof OpenAI.APIConnectionTimeoutError;
     const invalidResponse = error instanceof HomeworkAnalysisResponseError;

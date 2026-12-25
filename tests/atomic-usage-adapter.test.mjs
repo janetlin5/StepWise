@@ -1,0 +1,98 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import ts from 'typescript';
+import { createRequire } from 'node:module';
+const require=createRequire(import.meta.url);
+const exports={};
+const js=ts.transpileModule(fs.readFileSync('src/lib/atomicUsage.ts','utf8'),{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}}).outputText;
+new Function('exports','require',js)(exports,id=>id==='server-only'?{}:id==='./usageLimits'?{}:require(id));
+const {beginUsageScope,readPricingPolicy}=exports;
+const rate={maxInputTokens:1000,inputMicrousdPerMillion:1000000,cachedInputMicrousdPerMillion:500000,outputMicrousdPerMillion:2000000,responseModels:['mock-1']};
+const policy={version:'test-v1',models:{mock:rate}};
+const response={model:'mock-1',usage:{prompt_tokens:100,completion_tokens:10,prompt_tokens_details:{cached_tokens:20}}};
+const props={model:'mock',max_completion_tokens:100};
+function harness(overrides={}) {
+ const actions=[];
+ const rpc=async args=>{
+   actions.push(args);
+   return {decision:overrides[args.p_action]??({reserve:'reserved',claim:'claimed',complete:'completed',release:'released',uncertain:'uncertain'})[args.p_action]};
+ };
+ return {actions,start:()=>beginUsageScope({rpc,policy,maxCalls:2,maxOutputTokens:100})};
+}
+test('missing or invalid pricing fails closed; only explicit response models are accepted',()=>{
+ assert.throws(()=>readPricingPolicy(undefined,['mock']));
+ assert.throws(()=>readPricingPolicy(JSON.stringify(policy),['unapproved']));
+ assert.equal(readPricingPolicy(JSON.stringify(policy),['mock']).version,'test-v1');
+});
+test('reserve precedes provider; charge measured totals once across multiple calls',async()=>{
+ const h=harness(),scope=await h.start();
+ assert.equal(scope.estimate,2400);
+ const call=async(params,opts)=>{assert.equal(h.actions.at(-1).p_action,'claim');assert.equal(opts.maxRetries,0);return response;};
+ await scope.call(call,props);
+ await scope.call(call,props);
+ await scope.finish();await scope.finish();
+ assert.deepEqual(h.actions.map(a=>a.p_action),['reserve','claim','complete']);
+ assert.deepEqual(h.actions.at(-1),{p_action:'complete',p_actual:220,p_input_tokens:200,p_output_tokens:20});
+});
+test('quota, budget and replay denials do not create a scope',async()=>{
+ for(const decision of ['quota_exceeded','budget_unavailable','budget_exceeded','conflict','replay']) {
+  const h=harness({reserve:decision});
+  await assert.rejects(h.start());
+  assert.deepEqual(h.actions.map(a=>a.p_action),['reserve']);
+ }
+});
+test('failed claim cannot invoke the provider',async()=>{
+ const h=harness({claim:'replay'}),scope=await h.start();
+ let calls=0;await assert.rejects(scope.call(async()=>{calls++;return response},props));
+ await scope.finish();assert.equal(calls,0);
+ assert.deepEqual(h.actions.map(a=>a.p_action),['reserve','claim']);
+});
+test('unused reservation is released, not consumed',async()=>{
+ const h=harness(),scope=await h.start();await scope.finish();
+ assert.deepEqual(h.actions.map(a=>a.p_action),['reserve','release']);
+});
+test('timeouts and missing usage retain budget for reconciliation and block subcalls',async()=>{
+ for(const provider of [async()=>{throw Error('timeout')},async()=>({model:'mock-1'})]) {
+  const h=harness(),scope=await h.start();
+  await assert.rejects(scope.call(provider,props));
+  await assert.rejects(scope.call(async()=>response,props));
+  await assert.rejects(scope.finish());
+  assert.deepEqual(h.actions.map(a=>a.p_action),['reserve','claim','uncertain']);
+ }
+});
+test('stream settles using the final usage chunk, and explicitly asks for usage',async()=>{
+ const h=harness(),scope=await h.start();
+ const provider=async params=>{assert.deepEqual(params.stream_options,{include_usage:true});return (async function*(){yield {choices:[{delta:{content:'x'}}]};yield {...response,choices:[]}})()};
+ const stream=await scope.call(provider,{...props,stream:true});
+ for await(const chunk of stream) { assert.ok(chunk); }
+ await scope.finish();
+ assert.deepEqual(h.actions.at(-1),{p_action:'complete',p_actual:110,p_input_tokens:100,p_output_tokens:10});
+});
+test('stream canceled before usage chunk remains uncertain',async()=>{
+ const h=harness(),scope=await h.start();
+ const stream=await scope.call(async()=> (async function*(){yield {choices:[]};yield {...response,choices:[]}})(),{...props,stream:true});
+ for await(const chunk of stream) { break; }
+ await assert.rejects(scope.finish());
+ assert.equal(h.actions.at(-1).p_action,'uncertain');
+});
+test('meter rejects unapproved models, output limits and exhausted subcall ceiling',async()=>{
+ const h=harness(),scope=await h.start();let called=0;
+ const provider=async()=>{called++;return response};
+ await assert.rejects(scope.call(provider,{...props,model:'unapproved'}));
+ await assert.rejects(scope.call(provider,{...props,max_completion_tokens:101}));
+ assert.equal(called,0);
+ await scope.call(provider,props);await scope.call(provider,props);
+ await assert.rejects(scope.call(provider,props));await scope.finish();
+ assert.equal(called,2);
+});
+test('billable routes are wired to atomic meter, not legacy check/insert',()=>{
+ for(const name of ['demo-help','analyze-homework']){
+  const route=fs.readFileSync(`src/app/api/${name}/route.ts`,'utf8');
+  assert.match(route,/prepareAtomicUsage\(/);assert.match(route,/usageScope\.meter\(/);
+  assert.doesNotMatch(route,/checkUsageLimit|recordUsageEvent/);
+  assert.match(route,/if \(!user\) return NextResponse\.json/);
+ }
+ const browser=fs.readFileSync('src/app/demo/page.tsx','utf8');
+ assert.equal((browser.match(/"Idempotency-Key": requestId/g)||[]).length,2);
+});

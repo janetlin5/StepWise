@@ -3,12 +3,13 @@ type Chunk = {
 };
 
 /** Keep the response alive through persistence; never replay generation. */
-export function createTutorStream({ generate, persist, meta, onStage, heartbeatMs = 5000 }: {
+export function createTutorStream({ generate, persist, meta, onStage, onFinally, heartbeatMs = 5000 }: {
   generate: (signal: AbortSignal) => Promise<AsyncIterable<Chunk>>;
   persist: (message: string) => Promise<void>;
   meta: unknown;
   onStage: (stage: string) => void;
   heartbeatMs?: number;
+  onFinally?: () => Promise<void>;
 }) {
   const abort = new AbortController();
   let cancelled = false;
@@ -51,6 +52,8 @@ export function createTutorStream({ generate, persist, meta, onStage, heartbeatM
       } finally {
         clearInterval(heartbeat);
         abort.abort();
+        // Reconcile completed or uncertain provider usage even on client disconnect.
+        try { await onFinally?.(); } catch { onStage("usage_reconciliation_pending"); }
         if (!cancelled) controller.close();
       }
     },

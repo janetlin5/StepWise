@@ -1,4 +1,5 @@
 import { paidAiAllowed } from "@/lib/deploymentIsolation";
+import { AtomicUsageError, prepareAtomicUsage, type AtomicUsageScope } from "@/lib/atomicUsage";
 import { authorizeSession } from "@/lib/sessionOwnership";
 import { ApiInputError, readJsonObject, requireTextWithinLimit, validateLearningProfile, sanitizeTutoringSignals } from "@/lib/apiSecurity";
 import { evaluateEquationAnswer } from "@/lib/equationGrading";
@@ -13,11 +14,9 @@ import {
   checkAnonymousDemoUsage,
 } from "@/lib/anonymousDemoLimit";
 import {
-  checkUsageLimit,
   createSupabaseServerClient,
   getAuthenticatedUser,
   getBearerToken,
-  recordUsageEvent,
 } from "@/lib/usageLimits";
 import {
   ensureLearningSession,
@@ -348,6 +347,7 @@ export async function POST(request: Request) {
   const requestId = crypto.randomUUID();
   const startedAt = performance.now();
   let previousMark = startedAt;
+  let usageScope: AtomicUsageScope | undefined;
   const mark = (stage: string) => {
     const now = performance.now();
     console.info("Tutor timing", {
@@ -449,11 +449,6 @@ export async function POST(request: Request) {
       );
     }
 
-    const openai = new OpenAI({
-      apiKey: process.env.OPENAI_API_KEY,
-      timeout: 45000,
-      maxRetries: 0,
-    });
     const accessToken = getBearerToken(request);
     const user = await getAuthenticatedUser(accessToken);
     mark("authentication");
@@ -477,49 +472,8 @@ export async function POST(request: Request) {
       "No persistent account memory available for this request.";
     let activeSessionId = body.sessionId;
     let worksheetContext = normalizeWorksheetContext(body.worksheetContext);
-    const preliminaryIntent = routeTutorIntent({
-      requestedMode,
-      studentMessage,
-      tutoringSignals,
-      worksheetContext,
-      referencedWorksheetProblem: null,
-      hasProblemContext: Boolean(currentProblemField || problemField),
-    });
-    const eventType: UsageEventType =
-      preliminaryIntent.mode === "practice" ? "practice_generation" : "ai_message";
-
     const anonymousUsage = user ? null : checkAnonymousDemoUsage(request);
-
-    if (user) {
-      const usageCheck = await checkUsageLimit({
-        userId: user.id,
-        eventType,
-        accessToken,
-      });
-
-      if (!usageCheck.allowed) {
-        return NextResponse.json(
-          {
-            message:
-              usageCheck.message ||
-              "You've reached today's free tutoring limit. Come back later or create an account to keep learning.",
-            used: usageCheck.used,
-            limit: usageCheck.limit,
-            resetAt: usageCheck.resetAt,
-          },
-          { status: 403 }
-        );
-      }
-    } else if (anonymousUsage && !anonymousUsage.allowed) {
-      return NextResponse.json(
-        {
-          message: anonymousUsage.message,
-          used: anonymousUsage.used,
-          limit: anonymousUsage.limit,
-        },
-        { status: 403 }
-      );
-    }
+    if (!user) return NextResponse.json({ message: "Sign in to use paid AI tutoring." }, { status: 401 });
 
     if (user) {
       activeSessionId = await authorizeSession(createSupabaseServerClient(accessToken), activeSessionId, user.id);
@@ -561,6 +515,10 @@ export async function POST(request: Request) {
       ),
     });
     const mode = routedIntent.effectiveMode;
+    const eventType: UsageEventType = mode === "generate_practice" ? "practice_generation" : "ai_message";
+    usageScope = await prepareAtomicUsage({request,userId:user.id,eventType,payload:body,
+      models:[process.env.OPENAI_MODEL ?? "gpt-4.1-mini"],maxCalls:3,maxOutputTokens:700});
+    const openai = usageScope.meter(new OpenAI({apiKey:process.env.OPENAI_API_KEY,timeout:45000,maxRetries:0}));
     let problem =
       referencedWorksheetProblem?.extractedText ||
       currentProblemField ||
@@ -670,17 +628,7 @@ export async function POST(request: Request) {
     const persistTutorResponse = async (finalMessage: string) => {
       if (!user) return;
       let saved = true;
-      // Usage can save independently; memory and thread writes stay ordered
-      // because they both update session metadata.
-      const usageWrite = recordUsageEvent({
-        userId: user.id,
-        eventType,
-        accessToken,
-      }).catch((error: unknown) => {
-        saved = false;
-        console.error("Usage event save error:", error);
-      });
-
+      // Usage is settled before persistence; only learning and thread writes remain.
       const memoryWrite = (accountMemoryRetrieved ? recordLearningMemoryEvent({
         userId: user.id,
         accessToken,
@@ -808,7 +756,7 @@ export async function POST(request: Request) {
         }
       })();
 
-      await Promise.allSettled([usageWrite, memoryWrite, conversationWrite]);
+      await Promise.allSettled([memoryWrite, conversationWrite]);
       mark("persistence");
       if (!saved) throw new Error("Tutor response persistence failed");
     };
@@ -836,6 +784,7 @@ export async function POST(request: Request) {
       }
       problem = requireTextWithinLimit(practice.currentProblem.trim(), 4000);
       const message = `${problem}\n\n${requireTextWithinLimit(practice.firstStepQuestion.trim(), 1000)}`;
+      await usageScope.finish();
       await persistTutorResponse(message).catch(() => {});
       const practiceResponse = NextResponse.json({
         message, currentProblem: problem, sessionId: activeSessionId,
@@ -873,6 +822,7 @@ export async function POST(request: Request) {
       mark("answer_evaluation");
       // Preserve the evaluated answer even if saving fails, as on the
       // original JSON path. Streaming reports save failures separately.
+      await usageScope.finish();
       await persistTutorResponse(message).catch(() => {});
       const answerResponseBody = {
         message,
@@ -967,7 +917,8 @@ ${studentMessage}
 
       const tutorStream = createTutorStream({
         generate,
-        persist: persistTutorResponse,
+        persist: async (message) => { await usageScope!.finish(); await persistTutorResponse(message); },
+        onFinally: () => usageScope!.finish(),
         meta: {
           requestId,
           sessionId: activeSessionId,
@@ -996,9 +947,11 @@ ${studentMessage}
     }
 
   } catch (error) {
+    if (usageScope) await usageScope.finish().catch(() => {});
     if (error instanceof ApiInputError) {
       return NextResponse.json({ message: error.message }, { status: error.status });
     }
+    if (error instanceof AtomicUsageError) return NextResponse.json({message:error.message},{status:error.status});
     console.error("Demo help API error:", error);
 
     return NextResponse.json(

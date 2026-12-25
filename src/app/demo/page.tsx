@@ -845,7 +845,7 @@ export default function DemoPage() {
   const tutorRequestLock = useRef(false);
   const [isSavingTutorResponse, setIsSavingTutorResponse] = useState(false);
   const [interruptedRequest, setInterruptedRequest] = useState<{
-    mode: HelpMode; studentMessage: string; options: PracticeOptions;
+    mode: HelpMode; studentMessage: string; options: PracticeOptions; requestId: string;
   } | null>(null);
   const [streamingMessageId, setStreamingMessageId] = useState<number | null>(null);
   const [thinkingLabel, setThinkingLabel] = useState(
@@ -1908,12 +1908,14 @@ export default function DemoPage() {
     readingViewDataUrls: string[] = []
   ) {
     const authHeaders = await getAuthHeaders();
+    const requestId = crypto.randomUUID();
     const response = await fetchWithTimeout(
       "/api/analyze-homework",
       {
         method: "POST",
         headers: {
           "Content-Type": "application/json",
+          "Idempotency-Key": requestId,
           ...authHeaders,
         },
         body: JSON.stringify({
@@ -1944,7 +1946,7 @@ export default function DemoPage() {
     }
     const data = (await response.json()) as HomeworkAnalysisResponse;
 
-    if (response.status === 403) {
+    if (response.status === 403 || response.status === 429) {
       if (!isLoggedIn && typeof data.used === "number") {
         setInteractions(Math.min(data.used, data.limit ?? DEMO_LIMIT));
       }
@@ -2450,7 +2452,8 @@ export default function DemoPage() {
   async function requestTutorHelp(
     mode: HelpMode,
     studentMessage: string,
-    options: PracticeOptions = {}
+    options: PracticeOptions = {},
+    requestId: string = crypto.randomUUID()
   ): Promise<boolean> {
     if (tutorRequestLock.current || isThinking || isTutorRequestPending || !canUseDemo()) return false;
 
@@ -2498,6 +2501,7 @@ export default function DemoPage() {
           method: "POST",
           headers: {
             "Content-Type": "application/json",
+            "Idempotency-Key": requestId,
             ...authHeaders,
           },
           body: JSON.stringify({
@@ -2589,7 +2593,7 @@ export default function DemoPage() {
 
       const data = (await response.json()) as TutorHelpResponse;
 
-      if (response.status === 403) {
+      if (response.status === 403 || response.status === 429) {
         if (!isLoggedIn && typeof data.used === "number") {
           setInteractions(Math.min(data.used, data.limit ?? DEMO_LIMIT));
         }
@@ -2638,7 +2642,7 @@ export default function DemoPage() {
       return mode !== "generate_practice" || Boolean(data.currentProblem);
     } catch (error) {
       if (error instanceof TutorStreamError && !error.answerComplete) {
-        setInterruptedRequest({ mode, studentMessage, options });
+        setInterruptedRequest({ mode, studentMessage, options, requestId });
       }
       console.error(error);
       addMessage(
@@ -3428,7 +3432,7 @@ export default function DemoPage() {
                   {interruptedRequest && !isTutorRequestPending && !usageLimitReached && (
                     <div className="px-4 text-sm text-slate-600">
                       <button type="button" className="font-semibold text-cyan-700"
-                        onClick={() => void requestTutorHelp(interruptedRequest.mode, interruptedRequest.studentMessage, interruptedRequest.options)}>
+                        onClick={() => void requestTutorHelp(interruptedRequest.mode, interruptedRequest.studentMessage, interruptedRequest.options, interruptedRequest.requestId)}>
                         Send again
                       </button>
                       {!isLoggedIn && <p>This starts a new response and uses another demo turn.</p>}

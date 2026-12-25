@@ -78,7 +78,7 @@ test('preview paid AI denied even with key present; both paid routes stop before
           if (id === 'next/server') return require(id);
           if (id === '@/lib/deploymentIsolation') return g;
           if (id === '@/lib/apiSecurity') return security;
-          if (id === 'openai' || id === '@/lib/usageLimits' || id === '@/lib/sessionOwnership' || id === '@/lib/learningMemory') return new Proxy({}, {get:(_, key)=>key==='__esModule'?false:()=>{throw Error('unexpected network dependency');}});
+          if (id === 'openai' || id === '@/lib/atomicUsage' || id === '@/lib/usageLimits' || id === '@/lib/sessionOwnership' || id === '@/lib/learningMemory') return new Proxy({}, {get:(_, key)=>key==='__esModule'?false:()=>{throw Error('unexpected network dependency');}});
           if (id.startsWith('@/')) return mod('src/'+id.slice(2)+'.ts');
           if (id.startsWith('./')) return mod(path.slice(0,path.lastIndexOf('/')+1)+id.slice(2)+'.ts');
           return require(id);
