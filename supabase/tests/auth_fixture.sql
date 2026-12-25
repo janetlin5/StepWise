@@ -1,6 +1,6 @@
 -- Disposable PostgreSQL only: minimal Supabase auth compatibility, not a real Auth service.
 -- Roles are cluster-wide; both disposable databases share them.
-do $
+do $fixture$
 begin
   if not exists (select 1 from pg_roles where rolname='anon') then create role anon nologin; end if;
   if not exists (select 1 from pg_roles where rolname='authenticated') then create role authenticated nologin; end if;
