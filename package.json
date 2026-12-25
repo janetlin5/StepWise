@@ -11,7 +11,7 @@
   "dependencies": {
     "@supabase/supabase-js": "^2.98.0",
     "katex": "^0.16.45",
-    "next": "^16.2.11",
+    "next": "16.5.3",
     "openai": "^6.37.0",
     "react": "19.2.3",
     "react-dom": "19.2.3",
@@ -26,9 +26,17 @@
     "@types/react": "^19",
     "@types/react-dom": "^19",
     "eslint": "^9",
-    "eslint-config-next": "^16.2.11",
+    "eslint-config-next": "16.5.3",
     "tailwindcss": "^4",
     "typescript": "^5",
     "wrangler": "^4.125.0"
+  },
+  "overrides": {
+    "@supabase/realtime-js": {
+      "ws": "8.23.4"
+    },
+    "minimatch@3.1.5": {
+      "brace-expansion": "1.1.21"
+    }
   }
 }

@@ -74,5 +74,7 @@ jobs:
           node-version: '22'
           cache: npm
       - run: npm ci
+      - name: Dependency security gate (high/critical)
+        run: npm audit --audit-level=high
       - run: npx tsc --noEmit
       - run: node --test tests/*.test.mjs

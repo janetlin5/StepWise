@@ -1,18 +1,25 @@
-# Schema integrity release gate
+# StepWise release gate
 
-Do not deploy these migrations directly to production. The three recorded migrations assume the existing hardened staging baseline, which must be captured and reconciled separately.
+**Current state: staging development only. No production merge, promotion or database migration.**
 
-## Preflight
-- Confirm target project and approved release window; verify backup and restore capability.
-- Compare columns, constraints, grants, policies, functions and triggers with the approved baseline.
-- Count orphaned and cross-owner child references, including practice sources and attempts.
-- Count duplicate assignment questions using both the intermediate lowercase/whitespace normalization and final case-sensitive btrim normalization. Resolve conflicts with explicit owner-approved preservation; never silently delete records.
-- Check blank questions and inconsistent legacy/new fields where present.
-- Rehearse on isolated staging with synthetic data; verify concurrent inserts from independent connections, authorization, deletion cascades, and application flows.
-- Do not release until backend writes replace incompatible browser writes and preview database isolation is verified.
+## Verified staging foundation
+- Six version-controlled migrations; compare the independently reconstructed post-1A baseline with historical replay through both usage lifecycle migrations. The pre-1A baseline is inferred; production schema equivalence has not been established.
+- Run ownership, constraints, rollback-only atomic lifecycle regression and real independent-connection budget/idempotency tests in both disposable databases.
+- All AI provider calls must enter through the server-side atomic meter; Preview rejects paid AI and uses only staging credentials. Verify new Preview health (including the real RPC rejection probe) and content-security policy before any staging flow test.
+- Browser clients may read only their own learning profile; no browser database writes or shared account profile local cache.
+
+## Required before production or paid activation
+- Confirm target project, approved change window, backup/restore capability, constraints, functions, grants, policies, duplicate normalized assignment questions and orphan/cross-owner counts. Preserve existing records; resolve conflicts explicitly. Do not silently delete.
+- Approve pricing policy version and exact model identities/rates/context ceilings, secret HMAC key rotation/retention, UTC global budget, user-level anti-abuse and per-user limits. No budget seeded by migrations. Validate provider-side spend safeguards; estimated admission plus actual settlement is not an absolute guarantee against in-flight overage.
+- Test every paid request path (including multi-call, streaming, disconnects and provider timeouts) against mocks then with explicit authorized staging spend. No paid anonymous AI until a server-backed demo/abuse design is tested.
+- Operationalize reserved-request expiry, uncertain/processing reconciliation, provider invoice comparison, model-level cost audit trail and account deletion with in-flight requests. Never blindly release a claimed request or retry an uncertain provider call. A completed/settled user can be deleted; unresolved ledger holds require reconciliation first.
+- Review historical profile provenance and stale/concurrent profile updates; document student data retention, account deletion, privacy and applicable student/child safety requirements before launch.
+- Investigate foreign-key index advisories using representative query/deletion plans; do not remove unused indexes solely because staging has low traffic.
+- Require successful CI, TypeScript, all regressions and dependency audit at high/critical severity. Triage remaining lower-severity advisories and document acceptance/remediation. Enforce branch protection and independent approval before production merge. A green build alone is not authorization.
+- Verify deployment protections, scope of all credentials and no production fallback. Keep preview provider credentials absent and paid AI disabled. Never test a production URL as a preview.
 
 ## Recovery
-Stop rollout on failed migration or regression. Preserve data and logs, revert application release if compatible, and prefer a reviewed forward fix. Restore from a verified backup only with explicit approval and a recovery plan accounting for writes since backup. Do not drop newly populated columns as an automatic rollback.
+Stop rollout on failed migration or regression. Preserve data and logs, revert application release only if compatible, and prefer reviewed forward fixes. Restore from a verified backup only with explicit approval and a recovery plan accounting for newer writes. Do not drop populated columns as automated rollback.
 
-## Outstanding
-Capture initial schema and security baseline; run full ownership and concurrency regression suite; validate migration replay and production preflight; establish CI release gate.
+## Dependency review
+Framework/security upgrades must be staged independently; pin the reviewed Next.js and aligned ESLint configuration. Review transitive overrides at each dependency update and remove when upstream constraints are safely resolved. Do not use forced audit downgrades or unreviewed major upgrades. Production remains the old deployment until an explicitly authorized release; prioritize a separate production dependency security patch if the deployed lockfile is affected.

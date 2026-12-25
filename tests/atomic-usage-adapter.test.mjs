@@ -103,3 +103,18 @@ test('claim denied by an intervening budget overage releases unused reservation'
  await scope.finish();
  assert.deepEqual(h.actions.map(a=>a.p_action),['reserve','claim','release']);
 });
+
+test('provider initialization stays within metered routes and approved helper inventory',()=>{
+ const providerSites=new Set(['src/app/api/demo-help/route.ts','src/app/api/analyze-homework/route.ts','src/lib/equationGrading.ts','src/lib/coordinateGrading.ts']);
+ function walk(dir){
+  for(const e of fs.readdirSync(dir,{withFileTypes:true})){
+   const path=dir+'/'+e.name;
+   if(e.isDirectory())walk(path);
+   else if(/\.(ts|tsx|js|jsx|mjs)$/.test(path)){
+    const source=fs.readFileSync(path,'utf8');
+    if(/\bnew\s+OpenAI\s*\(|\.chat\.completions\.create\s*\(/.test(source))assert.ok(providerSites.has(path),'unreviewed provider call: '+path);
+   }
+  }
+ }
+ walk('src');
+});
