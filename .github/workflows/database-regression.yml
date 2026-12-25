@@ -35,6 +35,7 @@ jobs:
           psql -X -v ON_ERROR_STOP=1 -f supabase/tests/auth_fixture.sql
           psql -X -v ON_ERROR_STOP=1 -f supabase/tests/reconstruct_current.sql
           psql -X -v ON_ERROR_STOP=1 -f supabase/migrations/20261225191649_stepwise_1b1_secure_usage_foundation.sql
+          psql -X -v ON_ERROR_STOP=1 -f supabase/migrations/20261225200838_stepwise_1b2_atomic_usage_lifecycle.sql
       - name: Replay historical migrations and compare schemas
         run: |
           createdb stepwise_replay
@@ -50,12 +51,18 @@ jobs:
           psql -X -v ON_ERROR_STOP=1 -d stepwise_replay -f supabase/tests/ownership_regression.sql
           PGDATABASE=stepwise_replay bash supabase/tests/concurrency.sh
           psql -X -v ON_ERROR_STOP=1 -d stepwise_replay -f supabase/tests/usage_foundation_regression.sql
+          psql -X -v ON_ERROR_STOP=1 -d stepwise_replay -f supabase/tests/atomic_usage_regression.sql
+          PGDATABASE=stepwise_replay bash supabase/tests/atomic_usage_concurrency.sh
       - name: Ownership regression
         run: psql -X -v ON_ERROR_STOP=1 -f supabase/tests/ownership_regression.sql
       - name: Usage foundation regression
         run: psql -X -v ON_ERROR_STOP=1 -f supabase/tests/usage_foundation_regression.sql
       - name: Concurrent transactions
         run: bash supabase/tests/concurrency.sh
+      - name: Atomic usage lifecycle
+        run: psql -X -v ON_ERROR_STOP=1 -f supabase/tests/atomic_usage_regression.sql
+      - name: Atomic usage independent connections
+        run: bash supabase/tests/atomic_usage_concurrency.sh
   application-regression:
     runs-on: ubuntu-latest
     timeout-minutes: 15
