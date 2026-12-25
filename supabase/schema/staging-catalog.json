@@ -1,0 +1,4205 @@
+{
+  "grants": [
+    {
+      "grantee": "authenticated",
+      "table_name": "assignment_problems",
+      "is_grantable": "NO",
+      "privilege_type": "SELECT"
+    },
+    {
+      "grantee": "postgres",
+      "table_name": "assignment_problems",
+      "is_grantable": "YES",
+      "privilege_type": "DELETE"
+    },
+    {
+      "grantee": "postgres",
+      "table_name": "assignment_problems",
+      "is_grantable": "YES",
+      "privilege_type": "INSERT"
+    },
+    {
+      "grantee": "postgres",
+      "table_name": "assignment_problems",
+      "is_grantable": "YES",
+      "privilege_type": "REFERENCES"
+    },
+    {
+      "grantee": "postgres",
+      "table_name": "assignment_problems",
+      "is_grantable": "YES",
+      "privilege_type": "SELECT"
+    },
+    {
+      "grantee": "postgres",
+      "table_name": "assignment_problems",
+      "is_grantable": "YES",
+      "privilege_type": "TRIGGER"
+    },
+    {
+      "grantee": "postgres",
+      "table_name": "assignment_problems",
+      "is_grantable": "YES",
+      "privilege_type": "TRUNCATE"
+    },
+    {
+      "grantee": "postgres",
+      "table_name": "assignment_problems",
+      "is_grantable": "YES",
+      "privilege_type": "UPDATE"
+    },
+    {
+      "grantee": "service_role",
+      "table_name": "assignment_problems",
+      "is_grantable": "NO",
+      "privilege_type": "DELETE"
+    },
+    {
+      "grantee": "service_role",
+      "table_name": "assignment_problems",
+      "is_grantable": "NO",
+      "privilege_type": "INSERT"
+    },
+    {
+      "grantee": "service_role",
+      "table_name": "assignment_problems",
+      "is_grantable": "NO",
+      "privilege_type": "REFERENCES"
+    },
+    {
+      "grantee": "service_role",
+      "table_name": "assignment_problems",
+      "is_grantable": "NO",
+      "privilege_type": "SELECT"
+    },
+    {
+      "grantee": "service_role",
+      "table_name": "assignment_problems",
+      "is_grantable": "NO",
+      "privilege_type": "TRIGGER"
+    },
+    {
+      "grantee": "service_role",
+      "table_name": "assignment_problems",
+      "is_grantable": "NO",
+      "privilege_type": "TRUNCATE"
+    },
+    {
+      "grantee": "service_role",
+      "table_name": "assignment_problems",
+      "is_grantable": "NO",
+      "privilege_type": "UPDATE"
+    },
+    {
+      "grantee": "authenticated",
+      "table_name": "assignments",
+      "is_grantable": "NO",
+      "privilege_type": "SELECT"
+    },
+    {
+      "grantee": "postgres",
+      "table_name": "assignments",
+      "is_grantable": "YES",
+      "privilege_type": "DELETE"
+    },
+    {
+      "grantee": "postgres",
+      "table_name": "assignments",
+      "is_grantable": "YES",
+      "privilege_type": "INSERT"
+    },
+    {
+      "grantee": "postgres",
+      "table_name": "assignments",
+      "is_grantable": "YES",
+      "privilege_type": "REFERENCES"
+    },
+    {
+      "grantee": "postgres",
+      "table_name": "assignments",
+      "is_grantable": "YES",
+      "privilege_type": "SELECT"
+    },
+    {
+      "grantee": "postgres",
+      "table_name": "assignments",
+      "is_grantable": "YES",
+      "privilege_type": "TRIGGER"
+    },
+    {
+      "grantee": "postgres",
+      "table_name": "assignments",
+      "is_grantable": "YES",
+      "privilege_type": "TRUNCATE"
+    },
+    {
+      "grantee": "postgres",
+      "table_name": "assignments",
+      "is_grantable": "YES",
+      "privilege_type": "UPDATE"
+    },
+    {
+      "grantee": "service_role",
+      "table_name": "assignments",
+      "is_grantable": "NO",
+      "privilege_type": "DELETE"
+    },
+    {
+      "grantee": "service_role",
+      "table_name": "assignments",
+      "is_grantable": "NO",
+      "privilege_type": "INSERT"
+    },
+    {
+      "grantee": "service_role",
+      "table_name": "assignments",
+      "is_grantable": "NO",
+      "privilege_type": "REFERENCES"
+    },
+    {
+      "grantee": "service_role",
+      "table_name": "assignments",
+      "is_grantable": "NO",
+      "privilege_type": "SELECT"
+    },
+    {
+      "grantee": "service_role",
+      "table_name": "assignments",
+      "is_grantable": "NO",
+      "privilege_type": "TRIGGER"
+    },
+    {
+      "grantee": "service_role",
+      "table_name": "assignments",
+      "is_grantable": "NO",
+      "privilege_type": "TRUNCATE"
+    },
+    {
+      "grantee": "service_role",
+      "table_name": "assignments",
+      "is_grantable": "NO",
+      "privilege_type": "UPDATE"
+    },
+    {
+      "grantee": "authenticated",
+      "table_name": "conversation_messages",
+      "is_grantable": "NO",
+      "privilege_type": "SELECT"
+    },
+    {
+      "grantee": "postgres",
+      "table_name": "conversation_messages",
+      "is_grantable": "YES",
+      "privilege_type": "DELETE"
+    },
+    {
+      "grantee": "postgres",
+      "table_name": "conversation_messages",
+      "is_grantable": "YES",
+      "privilege_type": "INSERT"
+    },
+    {
+      "grantee": "postgres",
+      "table_name": "conversation_messages",
+      "is_grantable": "YES",
+      "privilege_type": "REFERENCES"
+    },
+    {
+      "grantee": "postgres",
+      "table_name": "conversation_messages",
+      "is_grantable": "YES",
+      "privilege_type": "SELECT"
+    },
+    {
+      "grantee": "postgres",
+      "table_name": "conversation_messages",
+      "is_grantable": "YES",
+      "privilege_type": "TRIGGER"
+    },
+    {
+      "grantee": "postgres",
+      "table_name": "conversation_messages",
+      "is_grantable": "YES",
+      "privilege_type": "TRUNCATE"
+    },
+    {
+      "grantee": "postgres",
+      "table_name": "conversation_messages",
+      "is_grantable": "YES",
+      "privilege_type": "UPDATE"
+    },
+    {
+      "grantee": "service_role",
+      "table_name": "conversation_messages",
+      "is_grantable": "NO",
+      "privilege_type": "DELETE"
+    },
+    {
+      "grantee": "service_role",
+      "table_name": "conversation_messages",
+      "is_grantable": "NO",
+      "privilege_type": "INSERT"
+    },
+    {
+      "grantee": "service_role",
+      "table_name": "conversation_messages",
+      "is_grantable": "NO",
+      "privilege_type": "REFERENCES"
+    },
+    {
+      "grantee": "service_role",
+      "table_name": "conversation_messages",
+      "is_grantable": "NO",
+      "privilege_type": "SELECT"
+    },
+    {
+      "grantee": "service_role",
+      "table_name": "conversation_messages",
+      "is_grantable": "NO",
+      "privilege_type": "TRIGGER"
+    },
+    {
+      "grantee": "service_role",
+      "table_name": "conversation_messages",
+      "is_grantable": "NO",
+      "privilege_type": "TRUNCATE"
+    },
+    {
+      "grantee": "service_role",
+      "table_name": "conversation_messages",
+      "is_grantable": "NO",
+      "privilege_type": "UPDATE"
+    },
+    {
+      "grantee": "postgres",
+      "table_name": "feedback_events",
+      "is_grantable": "YES",
+      "privilege_type": "DELETE"
+    },
+    {
+      "grantee": "postgres",
+      "table_name": "feedback_events",
+      "is_grantable": "YES",
+      "privilege_type": "INSERT"
+    },
+    {
+      "grantee": "postgres",
+      "table_name": "feedback_events",
+      "is_grantable": "YES",
+      "privilege_type": "REFERENCES"
+    },
+    {
+      "grantee": "postgres",
+      "table_name": "feedback_events",
+      "is_grantable": "YES",
+      "privilege_type": "SELECT"
+    },
+    {
+      "grantee": "postgres",
+      "table_name": "feedback_events",
+      "is_grantable": "YES",
+      "privilege_type": "TRIGGER"
+    },
+    {
+      "grantee": "postgres",
+      "table_name": "feedback_events",
+      "is_grantable": "YES",
+      "privilege_type": "TRUNCATE"
+    },
+    {
+      "grantee": "postgres",
+      "table_name": "feedback_events",
+      "is_grantable": "YES",
+      "privilege_type": "UPDATE"
+    },
+    {
+      "grantee": "service_role",
+      "table_name": "feedback_events",
+      "is_grantable": "NO",
+      "privilege_type": "DELETE"
+    },
+    {
+      "grantee": "service_role",
+      "table_name": "feedback_events",
+      "is_grantable": "NO",
+      "privilege_type": "INSERT"
+    },
+    {
+      "grantee": "service_role",
+      "table_name": "feedback_events",
+      "is_grantable": "NO",
+      "privilege_type": "REFERENCES"
+    },
+    {
+      "grantee": "service_role",
+      "table_name": "feedback_events",
+      "is_grantable": "NO",
+      "privilege_type": "SELECT"
+    },
+    {
+      "grantee": "service_role",
+      "table_name": "feedback_events",
+      "is_grantable": "NO",
+      "privilege_type": "TRIGGER"
+    },
+    {
+      "grantee": "service_role",
+      "table_name": "feedback_events",
+      "is_grantable": "NO",
+      "privilege_type": "TRUNCATE"
+    },
+    {
+      "grantee": "service_role",
+      "table_name": "feedback_events",
+      "is_grantable": "NO",
+      "privilege_type": "UPDATE"
+    },
+    {
+      "grantee": "authenticated",
+      "table_name": "learning_memories",
+      "is_grantable": "NO",
+      "privilege_type": "SELECT"
+    },
+    {
+      "grantee": "postgres",
+      "table_name": "learning_memories",
+      "is_grantable": "YES",
+      "privilege_type": "DELETE"
+    },
+    {
+      "grantee": "postgres",
+      "table_name": "learning_memories",
+      "is_grantable": "YES",
+      "privilege_type": "INSERT"
+    },
+    {
+      "grantee": "postgres",
+      "table_name": "learning_memories",
+      "is_grantable": "YES",
+      "privilege_type": "REFERENCES"
+    },
+    {
+      "grantee": "postgres",
+      "table_name": "learning_memories",
+      "is_grantable": "YES",
+      "privilege_type": "SELECT"
+    },
+    {
+      "grantee": "postgres",
+      "table_name": "learning_memories",
+      "is_grantable": "YES",
+      "privilege_type": "TRIGGER"
+    },
+    {
+      "grantee": "postgres",
+      "table_name": "learning_memories",
+      "is_grantable": "YES",
+      "privilege_type": "TRUNCATE"
+    },
+    {
+      "grantee": "postgres",
+      "table_name": "learning_memories",
+      "is_grantable": "YES",
+      "privilege_type": "UPDATE"
+    },
+    {
+      "grantee": "service_role",
+      "table_name": "learning_memories",
+      "is_grantable": "NO",
+      "privilege_type": "DELETE"
+    },
+    {
+      "grantee": "service_role",
+      "table_name": "learning_memories",
+      "is_grantable": "NO",
+      "privilege_type": "INSERT"
+    },
+    {
+      "grantee": "service_role",
+      "table_name": "learning_memories",
+      "is_grantable": "NO",
+      "privilege_type": "REFERENCES"
+    },
+    {
+      "grantee": "service_role",
+      "table_name": "learning_memories",
+      "is_grantable": "NO",
+      "privilege_type": "SELECT"
+    },
+    {
+      "grantee": "service_role",
+      "table_name": "learning_memories",
+      "is_grantable": "NO",
+      "privilege_type": "TRIGGER"
+    },
+    {
+      "grantee": "service_role",
+      "table_name": "learning_memories",
+      "is_grantable": "NO",
+      "privilege_type": "TRUNCATE"
+    },
+    {
+      "grantee": "service_role",
+      "table_name": "learning_memories",
+      "is_grantable": "NO",
+      "privilege_type": "UPDATE"
+    },
+    {
+      "grantee": "authenticated",
+      "table_name": "learning_profiles",
+      "is_grantable": "NO",
+      "privilege_type": "SELECT"
+    },
+    {
+      "grantee": "postgres",
+      "table_name": "learning_profiles",
+      "is_grantable": "YES",
+      "privilege_type": "DELETE"
+    },
+    {
+      "grantee": "postgres",
+      "table_name": "learning_profiles",
+      "is_grantable": "YES",
+      "privilege_type": "INSERT"
+    },
+    {
+      "grantee": "postgres",
+      "table_name": "learning_profiles",
+      "is_grantable": "YES",
+      "privilege_type": "REFERENCES"
+    },
+    {
+      "grantee": "postgres",
+      "table_name": "learning_profiles",
+      "is_grantable": "YES",
+      "privilege_type": "SELECT"
+    },
+    {
+      "grantee": "postgres",
+      "table_name": "learning_profiles",
+      "is_grantable": "YES",
+      "privilege_type": "TRIGGER"
+    },
+    {
+      "grantee": "postgres",
+      "table_name": "learning_profiles",
+      "is_grantable": "YES",
+      "privilege_type": "TRUNCATE"
+    },
+    {
+      "grantee": "postgres",
+      "table_name": "learning_profiles",
+      "is_grantable": "YES",
+      "privilege_type": "UPDATE"
+    },
+    {
+      "grantee": "service_role",
+      "table_name": "learning_profiles",
+      "is_grantable": "NO",
+      "privilege_type": "DELETE"
+    },
+    {
+      "grantee": "service_role",
+      "table_name": "learning_profiles",
+      "is_grantable": "NO",
+      "privilege_type": "INSERT"
+    },
+    {
+      "grantee": "service_role",
+      "table_name": "learning_profiles",
+      "is_grantable": "NO",
+      "privilege_type": "REFERENCES"
+    },
+    {
+      "grantee": "service_role",
+      "table_name": "learning_profiles",
+      "is_grantable": "NO",
+      "privilege_type": "SELECT"
+    },
+    {
+      "grantee": "service_role",
+      "table_name": "learning_profiles",
+      "is_grantable": "NO",
+      "privilege_type": "TRIGGER"
+    },
+    {
+      "grantee": "service_role",
+      "table_name": "learning_profiles",
+      "is_grantable": "NO",
+      "privilege_type": "TRUNCATE"
+    },
+    {
+      "grantee": "service_role",
+      "table_name": "learning_profiles",
+      "is_grantable": "NO",
+      "privilege_type": "UPDATE"
+    },
+    {
+      "grantee": "authenticated",
+      "table_name": "learning_sessions",
+      "is_grantable": "NO",
+      "privilege_type": "SELECT"
+    },
+    {
+      "grantee": "postgres",
+      "table_name": "learning_sessions",
+      "is_grantable": "YES",
+      "privilege_type": "DELETE"
+    },
+    {
+      "grantee": "postgres",
+      "table_name": "learning_sessions",
+      "is_grantable": "YES",
+      "privilege_type": "INSERT"
+    },
+    {
+      "grantee": "postgres",
+      "table_name": "learning_sessions",
+      "is_grantable": "YES",
+      "privilege_type": "REFERENCES"
+    },
+    {
+      "grantee": "postgres",
+      "table_name": "learning_sessions",
+      "is_grantable": "YES",
+      "privilege_type": "SELECT"
+    },
+    {
+      "grantee": "postgres",
+      "table_name": "learning_sessions",
+      "is_grantable": "YES",
+      "privilege_type": "TRIGGER"
+    },
+    {
+      "grantee": "postgres",
+      "table_name": "learning_sessions",
+      "is_grantable": "YES",
+      "privilege_type": "TRUNCATE"
+    },
+    {
+      "grantee": "postgres",
+      "table_name": "learning_sessions",
+      "is_grantable": "YES",
+      "privilege_type": "UPDATE"
+    },
+    {
+      "grantee": "service_role",
+      "table_name": "learning_sessions",
+      "is_grantable": "NO",
+      "privilege_type": "DELETE"
+    },
+    {
+      "grantee": "service_role",
+      "table_name": "learning_sessions",
+      "is_grantable": "NO",
+      "privilege_type": "INSERT"
+    },
+    {
+      "grantee": "service_role",
+      "table_name": "learning_sessions",
+      "is_grantable": "NO",
+      "privilege_type": "REFERENCES"
+    },
+    {
+      "grantee": "service_role",
+      "table_name": "learning_sessions",
+      "is_grantable": "NO",
+      "privilege_type": "SELECT"
+    },
+    {
+      "grantee": "service_role",
+      "table_name": "learning_sessions",
+      "is_grantable": "NO",
+      "privilege_type": "TRIGGER"
+    },
+    {
+      "grantee": "service_role",
+      "table_name": "learning_sessions",
+      "is_grantable": "NO",
+      "privilege_type": "TRUNCATE"
+    },
+    {
+      "grantee": "service_role",
+      "table_name": "learning_sessions",
+      "is_grantable": "NO",
+      "privilege_type": "UPDATE"
+    },
+    {
+      "grantee": "authenticated",
+      "table_name": "learning_signals",
+      "is_grantable": "NO",
+      "privilege_type": "SELECT"
+    },
+    {
+      "grantee": "postgres",
+      "table_name": "learning_signals",
+      "is_grantable": "YES",
+      "privilege_type": "DELETE"
+    },
+    {
+      "grantee": "postgres",
+      "table_name": "learning_signals",
+      "is_grantable": "YES",
+      "privilege_type": "INSERT"
+    },
+    {
+      "grantee": "postgres",
+      "table_name": "learning_signals",
+      "is_grantable": "YES",
+      "privilege_type": "REFERENCES"
+    },
+    {
+      "grantee": "postgres",
+      "table_name": "learning_signals",
+      "is_grantable": "YES",
+      "privilege_type": "SELECT"
+    },
+    {
+      "grantee": "postgres",
+      "table_name": "learning_signals",
+      "is_grantable": "YES",
+      "privilege_type": "TRIGGER"
+    },
+    {
+      "grantee": "postgres",
+      "table_name": "learning_signals",
+      "is_grantable": "YES",
+      "privilege_type": "TRUNCATE"
+    },
+    {
+      "grantee": "postgres",
+      "table_name": "learning_signals",
+      "is_grantable": "YES",
+      "privilege_type": "UPDATE"
+    },
+    {
+      "grantee": "service_role",
+      "table_name": "learning_signals",
+      "is_grantable": "NO",
+      "privilege_type": "DELETE"
+    },
+    {
+      "grantee": "service_role",
+      "table_name": "learning_signals",
+      "is_grantable": "NO",
+      "privilege_type": "INSERT"
+    },
+    {
+      "grantee": "service_role",
+      "table_name": "learning_signals",
+      "is_grantable": "NO",
+      "privilege_type": "REFERENCES"
+    },
+    {
+      "grantee": "service_role",
+      "table_name": "learning_signals",
+      "is_grantable": "NO",
+      "privilege_type": "SELECT"
+    },
+    {
+      "grantee": "service_role",
+      "table_name": "learning_signals",
+      "is_grantable": "NO",
+      "privilege_type": "TRIGGER"
+    },
+    {
+      "grantee": "service_role",
+      "table_name": "learning_signals",
+      "is_grantable": "NO",
+      "privilege_type": "TRUNCATE"
+    },
+    {
+      "grantee": "service_role",
+      "table_name": "learning_signals",
+      "is_grantable": "NO",
+      "privilege_type": "UPDATE"
+    },
+    {
+      "grantee": "authenticated",
+      "table_name": "practice_attempts",
+      "is_grantable": "NO",
+      "privilege_type": "SELECT"
+    },
+    {
+      "grantee": "postgres",
+      "table_name": "practice_attempts",
+      "is_grantable": "YES",
+      "privilege_type": "DELETE"
+    },
+    {
+      "grantee": "postgres",
+      "table_name": "practice_attempts",
+      "is_grantable": "YES",
+      "privilege_type": "INSERT"
+    },
+    {
+      "grantee": "postgres",
+      "table_name": "practice_attempts",
+      "is_grantable": "YES",
+      "privilege_type": "REFERENCES"
+    },
+    {
+      "grantee": "postgres",
+      "table_name": "practice_attempts",
+      "is_grantable": "YES",
+      "privilege_type": "SELECT"
+    },
+    {
+      "grantee": "postgres",
+      "table_name": "practice_attempts",
+      "is_grantable": "YES",
+      "privilege_type": "TRIGGER"
+    },
+    {
+      "grantee": "postgres",
+      "table_name": "practice_attempts",
+      "is_grantable": "YES",
+      "privilege_type": "TRUNCATE"
+    },
+    {
+      "grantee": "postgres",
+      "table_name": "practice_attempts",
+      "is_grantable": "YES",
+      "privilege_type": "UPDATE"
+    },
+    {
+      "grantee": "service_role",
+      "table_name": "practice_attempts",
+      "is_grantable": "NO",
+      "privilege_type": "DELETE"
+    },
+    {
+      "grantee": "service_role",
+      "table_name": "practice_attempts",
+      "is_grantable": "NO",
+      "privilege_type": "INSERT"
+    },
+    {
+      "grantee": "service_role",
+      "table_name": "practice_attempts",
+      "is_grantable": "NO",
+      "privilege_type": "REFERENCES"
+    },
+    {
+      "grantee": "service_role",
+      "table_name": "practice_attempts",
+      "is_grantable": "NO",
+      "privilege_type": "SELECT"
+    },
+    {
+      "grantee": "service_role",
+      "table_name": "practice_attempts",
+      "is_grantable": "NO",
+      "privilege_type": "TRIGGER"
+    },
+    {
+      "grantee": "service_role",
+      "table_name": "practice_attempts",
+      "is_grantable": "NO",
+      "privilege_type": "TRUNCATE"
+    },
+    {
+      "grantee": "service_role",
+      "table_name": "practice_attempts",
+      "is_grantable": "NO",
+      "privilege_type": "UPDATE"
+    },
+    {
+      "grantee": "authenticated",
+      "table_name": "practice_questions",
+      "is_grantable": "NO",
+      "privilege_type": "SELECT"
+    },
+    {
+      "grantee": "postgres",
+      "table_name": "practice_questions",
+      "is_grantable": "YES",
+      "privilege_type": "DELETE"
+    },
+    {
+      "grantee": "postgres",
+      "table_name": "practice_questions",
+      "is_grantable": "YES",
+      "privilege_type": "INSERT"
+    },
+    {
+      "grantee": "postgres",
+      "table_name": "practice_questions",
+      "is_grantable": "YES",
+      "privilege_type": "REFERENCES"
+    },
+    {
+      "grantee": "postgres",
+      "table_name": "practice_questions",
+      "is_grantable": "YES",
+      "privilege_type": "SELECT"
+    },
+    {
+      "grantee": "postgres",
+      "table_name": "practice_questions",
+      "is_grantable": "YES",
+      "privilege_type": "TRIGGER"
+    },
+    {
+      "grantee": "postgres",
+      "table_name": "practice_questions",
+      "is_grantable": "YES",
+      "privilege_type": "TRUNCATE"
+    },
+    {
+      "grantee": "postgres",
+      "table_name": "practice_questions",
+      "is_grantable": "YES",
+      "privilege_type": "UPDATE"
+    },
+    {
+      "grantee": "service_role",
+      "table_name": "practice_questions",
+      "is_grantable": "NO",
+      "privilege_type": "DELETE"
+    },
+    {
+      "grantee": "service_role",
+      "table_name": "practice_questions",
+      "is_grantable": "NO",
+      "privilege_type": "INSERT"
+    },
+    {
+      "grantee": "service_role",
+      "table_name": "practice_questions",
+      "is_grantable": "NO",
+      "privilege_type": "REFERENCES"
+    },
+    {
+      "grantee": "service_role",
+      "table_name": "practice_questions",
+      "is_grantable": "NO",
+      "privilege_type": "SELECT"
+    },
+    {
+      "grantee": "service_role",
+      "table_name": "practice_questions",
+      "is_grantable": "NO",
+      "privilege_type": "TRIGGER"
+    },
+    {
+      "grantee": "service_role",
+      "table_name": "practice_questions",
+      "is_grantable": "NO",
+      "privilege_type": "TRUNCATE"
+    },
+    {
+      "grantee": "service_role",
+      "table_name": "practice_questions",
+      "is_grantable": "NO",
+      "privilege_type": "UPDATE"
+    },
+    {
+      "grantee": "authenticated",
+      "table_name": "practice_sets",
+      "is_grantable": "NO",
+      "privilege_type": "SELECT"
+    },
+    {
+      "grantee": "postgres",
+      "table_name": "practice_sets",
+      "is_grantable": "YES",
+      "privilege_type": "DELETE"
+    },
+    {
+      "grantee": "postgres",
+      "table_name": "practice_sets",
+      "is_grantable": "YES",
+      "privilege_type": "INSERT"
+    },
+    {
+      "grantee": "postgres",
+      "table_name": "practice_sets",
+      "is_grantable": "YES",
+      "privilege_type": "REFERENCES"
+    },
+    {
+      "grantee": "postgres",
+      "table_name": "practice_sets",
+      "is_grantable": "YES",
+      "privilege_type": "SELECT"
+    },
+    {
+      "grantee": "postgres",
+      "table_name": "practice_sets",
+      "is_grantable": "YES",
+      "privilege_type": "TRIGGER"
+    },
+    {
+      "grantee": "postgres",
+      "table_name": "practice_sets",
+      "is_grantable": "YES",
+      "privilege_type": "TRUNCATE"
+    },
+    {
+      "grantee": "postgres",
+      "table_name": "practice_sets",
+      "is_grantable": "YES",
+      "privilege_type": "UPDATE"
+    },
+    {
+      "grantee": "service_role",
+      "table_name": "practice_sets",
+      "is_grantable": "NO",
+      "privilege_type": "DELETE"
+    },
+    {
+      "grantee": "service_role",
+      "table_name": "practice_sets",
+      "is_grantable": "NO",
+      "privilege_type": "INSERT"
+    },
+    {
+      "grantee": "service_role",
+      "table_name": "practice_sets",
+      "is_grantable": "NO",
+      "privilege_type": "REFERENCES"
+    },
+    {
+      "grantee": "service_role",
+      "table_name": "practice_sets",
+      "is_grantable": "NO",
+      "privilege_type": "SELECT"
+    },
+    {
+      "grantee": "service_role",
+      "table_name": "practice_sets",
+      "is_grantable": "NO",
+      "privilege_type": "TRIGGER"
+    },
+    {
+      "grantee": "service_role",
+      "table_name": "practice_sets",
+      "is_grantable": "NO",
+      "privilege_type": "TRUNCATE"
+    },
+    {
+      "grantee": "service_role",
+      "table_name": "practice_sets",
+      "is_grantable": "NO",
+      "privilege_type": "UPDATE"
+    },
+    {
+      "grantee": "authenticated",
+      "table_name": "problem_attempts",
+      "is_grantable": "NO",
+      "privilege_type": "SELECT"
+    },
+    {
+      "grantee": "postgres",
+      "table_name": "problem_attempts",
+      "is_grantable": "YES",
+      "privilege_type": "DELETE"
+    },
+    {
+      "grantee": "postgres",
+      "table_name": "problem_attempts",
+      "is_grantable": "YES",
+      "privilege_type": "INSERT"
+    },
+    {
+      "grantee": "postgres",
+      "table_name": "problem_attempts",
+      "is_grantable": "YES",
+      "privilege_type": "REFERENCES"
+    },
+    {
+      "grantee": "postgres",
+      "table_name": "problem_attempts",
+      "is_grantable": "YES",
+      "privilege_type": "SELECT"
+    },
+    {
+      "grantee": "postgres",
+      "table_name": "problem_attempts",
+      "is_grantable": "YES",
+      "privilege_type": "TRIGGER"
+    },
+    {
+      "grantee": "postgres",
+      "table_name": "problem_attempts",
+      "is_grantable": "YES",
+      "privilege_type": "TRUNCATE"
+    },
+    {
+      "grantee": "postgres",
+      "table_name": "problem_attempts",
+      "is_grantable": "YES",
+      "privilege_type": "UPDATE"
+    },
+    {
+      "grantee": "service_role",
+      "table_name": "problem_attempts",
+      "is_grantable": "NO",
+      "privilege_type": "DELETE"
+    },
+    {
+      "grantee": "service_role",
+      "table_name": "problem_attempts",
+      "is_grantable": "NO",
+      "privilege_type": "INSERT"
+    },
+    {
+      "grantee": "service_role",
+      "table_name": "problem_attempts",
+      "is_grantable": "NO",
+      "privilege_type": "REFERENCES"
+    },
+    {
+      "grantee": "service_role",
+      "table_name": "problem_attempts",
+      "is_grantable": "NO",
+      "privilege_type": "SELECT"
+    },
+    {
+      "grantee": "service_role",
+      "table_name": "problem_attempts",
+      "is_grantable": "NO",
+      "privilege_type": "TRIGGER"
+    },
+    {
+      "grantee": "service_role",
+      "table_name": "problem_attempts",
+      "is_grantable": "NO",
+      "privilege_type": "TRUNCATE"
+    },
+    {
+      "grantee": "service_role",
+      "table_name": "problem_attempts",
+      "is_grantable": "NO",
+      "privilege_type": "UPDATE"
+    },
+    {
+      "grantee": "authenticated",
+      "table_name": "problem_help_messages",
+      "is_grantable": "NO",
+      "privilege_type": "SELECT"
+    },
+    {
+      "grantee": "postgres",
+      "table_name": "problem_help_messages",
+      "is_grantable": "YES",
+      "privilege_type": "DELETE"
+    },
+    {
+      "grantee": "postgres",
+      "table_name": "problem_help_messages",
+      "is_grantable": "YES",
+      "privilege_type": "INSERT"
+    },
+    {
+      "grantee": "postgres",
+      "table_name": "problem_help_messages",
+      "is_grantable": "YES",
+      "privilege_type": "REFERENCES"
+    },
+    {
+      "grantee": "postgres",
+      "table_name": "problem_help_messages",
+      "is_grantable": "YES",
+      "privilege_type": "SELECT"
+    },
+    {
+      "grantee": "postgres",
+      "table_name": "problem_help_messages",
+      "is_grantable": "YES",
+      "privilege_type": "TRIGGER"
+    },
+    {
+      "grantee": "postgres",
+      "table_name": "problem_help_messages",
+      "is_grantable": "YES",
+      "privilege_type": "TRUNCATE"
+    },
+    {
+      "grantee": "postgres",
+      "table_name": "problem_help_messages",
+      "is_grantable": "YES",
+      "privilege_type": "UPDATE"
+    },
+    {
+      "grantee": "service_role",
+      "table_name": "problem_help_messages",
+      "is_grantable": "NO",
+      "privilege_type": "DELETE"
+    },
+    {
+      "grantee": "service_role",
+      "table_name": "problem_help_messages",
+      "is_grantable": "NO",
+      "privilege_type": "INSERT"
+    },
+    {
+      "grantee": "service_role",
+      "table_name": "problem_help_messages",
+      "is_grantable": "NO",
+      "privilege_type": "REFERENCES"
+    },
+    {
+      "grantee": "service_role",
+      "table_name": "problem_help_messages",
+      "is_grantable": "NO",
+      "privilege_type": "SELECT"
+    },
+    {
+      "grantee": "service_role",
+      "table_name": "problem_help_messages",
+      "is_grantable": "NO",
+      "privilege_type": "TRIGGER"
+    },
+    {
+      "grantee": "service_role",
+      "table_name": "problem_help_messages",
+      "is_grantable": "NO",
+      "privilege_type": "TRUNCATE"
+    },
+    {
+      "grantee": "service_role",
+      "table_name": "problem_help_messages",
+      "is_grantable": "NO",
+      "privilege_type": "UPDATE"
+    },
+    {
+      "grantee": "authenticated",
+      "table_name": "profiles",
+      "is_grantable": "NO",
+      "privilege_type": "SELECT"
+    },
+    {
+      "grantee": "postgres",
+      "table_name": "profiles",
+      "is_grantable": "YES",
+      "privilege_type": "DELETE"
+    },
+    {
+      "grantee": "postgres",
+      "table_name": "profiles",
+      "is_grantable": "YES",
+      "privilege_type": "INSERT"
+    },
+    {
+      "grantee": "postgres",
+      "table_name": "profiles",
+      "is_grantable": "YES",
+      "privilege_type": "REFERENCES"
+    },
+    {
+      "grantee": "postgres",
+      "table_name": "profiles",
+      "is_grantable": "YES",
+      "privilege_type": "SELECT"
+    },
+    {
+      "grantee": "postgres",
+      "table_name": "profiles",
+      "is_grantable": "YES",
+      "privilege_type": "TRIGGER"
+    },
+    {
+      "grantee": "postgres",
+      "table_name": "profiles",
+      "is_grantable": "YES",
+      "privilege_type": "TRUNCATE"
+    },
+    {
+      "grantee": "postgres",
+      "table_name": "profiles",
+      "is_grantable": "YES",
+      "privilege_type": "UPDATE"
+    },
+    {
+      "grantee": "service_role",
+      "table_name": "profiles",
+      "is_grantable": "NO",
+      "privilege_type": "DELETE"
+    },
+    {
+      "grantee": "service_role",
+      "table_name": "profiles",
+      "is_grantable": "NO",
+      "privilege_type": "INSERT"
+    },
+    {
+      "grantee": "service_role",
+      "table_name": "profiles",
+      "is_grantable": "NO",
+      "privilege_type": "REFERENCES"
+    },
+    {
+      "grantee": "service_role",
+      "table_name": "profiles",
+      "is_grantable": "NO",
+      "privilege_type": "SELECT"
+    },
+    {
+      "grantee": "service_role",
+      "table_name": "profiles",
+      "is_grantable": "NO",
+      "privilege_type": "TRIGGER"
+    },
+    {
+      "grantee": "service_role",
+      "table_name": "profiles",
+      "is_grantable": "NO",
+      "privilege_type": "TRUNCATE"
+    },
+    {
+      "grantee": "service_role",
+      "table_name": "profiles",
+      "is_grantable": "NO",
+      "privilege_type": "UPDATE"
+    },
+    {
+      "grantee": "authenticated",
+      "table_name": "sessions",
+      "is_grantable": "NO",
+      "privilege_type": "SELECT"
+    },
+    {
+      "grantee": "postgres",
+      "table_name": "sessions",
+      "is_grantable": "YES",
+      "privilege_type": "DELETE"
+    },
+    {
+      "grantee": "postgres",
+      "table_name": "sessions",
+      "is_grantable": "YES",
+      "privilege_type": "INSERT"
+    },
+    {
+      "grantee": "postgres",
+      "table_name": "sessions",
+      "is_grantable": "YES",
+      "privilege_type": "REFERENCES"
+    },
+    {
+      "grantee": "postgres",
+      "table_name": "sessions",
+      "is_grantable": "YES",
+      "privilege_type": "SELECT"
+    },
+    {
+      "grantee": "postgres",
+      "table_name": "sessions",
+      "is_grantable": "YES",
+      "privilege_type": "TRIGGER"
+    },
+    {
+      "grantee": "postgres",
+      "table_name": "sessions",
+      "is_grantable": "YES",
+      "privilege_type": "TRUNCATE"
+    },
+    {
+      "grantee": "postgres",
+      "table_name": "sessions",
+      "is_grantable": "YES",
+      "privilege_type": "UPDATE"
+    },
+    {
+      "grantee": "service_role",
+      "table_name": "sessions",
+      "is_grantable": "NO",
+      "privilege_type": "DELETE"
+    },
+    {
+      "grantee": "service_role",
+      "table_name": "sessions",
+      "is_grantable": "NO",
+      "privilege_type": "INSERT"
+    },
+    {
+      "grantee": "service_role",
+      "table_name": "sessions",
+      "is_grantable": "NO",
+      "privilege_type": "REFERENCES"
+    },
+    {
+      "grantee": "service_role",
+      "table_name": "sessions",
+      "is_grantable": "NO",
+      "privilege_type": "SELECT"
+    },
+    {
+      "grantee": "service_role",
+      "table_name": "sessions",
+      "is_grantable": "NO",
+      "privilege_type": "TRIGGER"
+    },
+    {
+      "grantee": "service_role",
+      "table_name": "sessions",
+      "is_grantable": "NO",
+      "privilege_type": "TRUNCATE"
+    },
+    {
+      "grantee": "service_role",
+      "table_name": "sessions",
+      "is_grantable": "NO",
+      "privilege_type": "UPDATE"
+    },
+    {
+      "grantee": "authenticated",
+      "table_name": "tutoring_summaries",
+      "is_grantable": "NO",
+      "privilege_type": "SELECT"
+    },
+    {
+      "grantee": "postgres",
+      "table_name": "tutoring_summaries",
+      "is_grantable": "YES",
+      "privilege_type": "DELETE"
+    },
+    {
+      "grantee": "postgres",
+      "table_name": "tutoring_summaries",
+      "is_grantable": "YES",
+      "privilege_type": "INSERT"
+    },
+    {
+      "grantee": "postgres",
+      "table_name": "tutoring_summaries",
+      "is_grantable": "YES",
+      "privilege_type": "REFERENCES"
+    },
+    {
+      "grantee": "postgres",
+      "table_name": "tutoring_summaries",
+      "is_grantable": "YES",
+      "privilege_type": "SELECT"
+    },
+    {
+      "grantee": "postgres",
+      "table_name": "tutoring_summaries",
+      "is_grantable": "YES",
+      "privilege_type": "TRIGGER"
+    },
+    {
+      "grantee": "postgres",
+      "table_name": "tutoring_summaries",
+      "is_grantable": "YES",
+      "privilege_type": "TRUNCATE"
+    },
+    {
+      "grantee": "postgres",
+      "table_name": "tutoring_summaries",
+      "is_grantable": "YES",
+      "privilege_type": "UPDATE"
+    },
+    {
+      "grantee": "service_role",
+      "table_name": "tutoring_summaries",
+      "is_grantable": "NO",
+      "privilege_type": "DELETE"
+    },
+    {
+      "grantee": "service_role",
+      "table_name": "tutoring_summaries",
+      "is_grantable": "NO",
+      "privilege_type": "INSERT"
+    },
+    {
+      "grantee": "service_role",
+      "table_name": "tutoring_summaries",
+      "is_grantable": "NO",
+      "privilege_type": "REFERENCES"
+    },
+    {
+      "grantee": "service_role",
+      "table_name": "tutoring_summaries",
+      "is_grantable": "NO",
+      "privilege_type": "SELECT"
+    },
+    {
+      "grantee": "service_role",
+      "table_name": "tutoring_summaries",
+      "is_grantable": "NO",
+      "privilege_type": "TRIGGER"
+    },
+    {
+      "grantee": "service_role",
+      "table_name": "tutoring_summaries",
+      "is_grantable": "NO",
+      "privilege_type": "TRUNCATE"
+    },
+    {
+      "grantee": "service_role",
+      "table_name": "tutoring_summaries",
+      "is_grantable": "NO",
+      "privilege_type": "UPDATE"
+    }
+  ],
+  "columns": [
+    {
+      "udt_name": "uuid",
+      "data_type": "uuid",
+      "table_name": "assignment_problems",
+      "udt_schema": "pg_catalog",
+      "column_name": "id",
+      "is_nullable": "NO",
+      "is_generated": "NEVER",
+      "column_default": "gen_random_uuid()",
+      "ordinal_position": 1,
+      "generation_expression": null
+    },
+    {
+      "udt_name": "uuid",
+      "data_type": "uuid",
+      "table_name": "assignment_problems",
+      "udt_schema": "pg_catalog",
+      "column_name": "assignment_id",
+      "is_nullable": "NO",
+      "is_generated": "NEVER",
+      "column_default": null,
+      "ordinal_position": 2,
+      "generation_expression": null
+    },
+    {
+      "udt_name": "int4",
+      "data_type": "integer",
+      "table_name": "assignment_problems",
+      "udt_schema": "pg_catalog",
+      "column_name": "problem_order",
+      "is_nullable": "NO",
+      "is_generated": "NEVER",
+      "column_default": null,
+      "ordinal_position": 3,
+      "generation_expression": null
+    },
+    {
+      "udt_name": "text",
+      "data_type": "text",
+      "table_name": "assignment_problems",
+      "udt_schema": "pg_catalog",
+      "column_name": "problem_text",
+      "is_nullable": "NO",
+      "is_generated": "NEVER",
+      "column_default": null,
+      "ordinal_position": 4,
+      "generation_expression": null
+    },
+    {
+      "udt_name": "text",
+      "data_type": "text",
+      "table_name": "assignment_problems",
+      "udt_schema": "pg_catalog",
+      "column_name": "topic_tag",
+      "is_nullable": "YES",
+      "is_generated": "NEVER",
+      "column_default": null,
+      "ordinal_position": 5,
+      "generation_expression": null
+    },
+    {
+      "udt_name": "int4",
+      "data_type": "integer",
+      "table_name": "assignment_problems",
+      "udt_schema": "pg_catalog",
+      "column_name": "difficulty",
+      "is_nullable": "YES",
+      "is_generated": "NEVER",
+      "column_default": null,
+      "ordinal_position": 6,
+      "generation_expression": null
+    },
+    {
+      "udt_name": "timestamptz",
+      "data_type": "timestamp with time zone",
+      "table_name": "assignment_problems",
+      "udt_schema": "pg_catalog",
+      "column_name": "created_at",
+      "is_nullable": "NO",
+      "is_generated": "NEVER",
+      "column_default": "now()",
+      "ordinal_position": 7,
+      "generation_expression": null
+    },
+    {
+      "udt_name": "uuid",
+      "data_type": "uuid",
+      "table_name": "assignment_problems",
+      "udt_schema": "pg_catalog",
+      "column_name": "user_id",
+      "is_nullable": "NO",
+      "is_generated": "NEVER",
+      "column_default": null,
+      "ordinal_position": 8,
+      "generation_expression": null
+    },
+    {
+      "udt_name": "text",
+      "data_type": "text",
+      "table_name": "assignment_problems",
+      "udt_schema": "pg_catalog",
+      "column_name": "question",
+      "is_nullable": "NO",
+      "is_generated": "NEVER",
+      "column_default": null,
+      "ordinal_position": 9,
+      "generation_expression": null
+    },
+    {
+      "udt_name": "text",
+      "data_type": "text",
+      "table_name": "assignment_problems",
+      "udt_schema": "pg_catalog",
+      "column_name": "attempt",
+      "is_nullable": "YES",
+      "is_generated": "NEVER",
+      "column_default": null,
+      "ordinal_position": 10,
+      "generation_expression": null
+    },
+    {
+      "udt_name": "text",
+      "data_type": "text",
+      "table_name": "assignment_problems",
+      "udt_schema": "pg_catalog",
+      "column_name": "source",
+      "is_nullable": "NO",
+      "is_generated": "NEVER",
+      "column_default": "'manual'::text",
+      "ordinal_position": 11,
+      "generation_expression": null
+    },
+    {
+      "udt_name": "timestamptz",
+      "data_type": "timestamp with time zone",
+      "table_name": "assignment_problems",
+      "udt_schema": "pg_catalog",
+      "column_name": "updated_at",
+      "is_nullable": "NO",
+      "is_generated": "NEVER",
+      "column_default": "now()",
+      "ordinal_position": 12,
+      "generation_expression": null
+    },
+    {
+      "udt_name": "text",
+      "data_type": "text",
+      "table_name": "assignment_problems",
+      "udt_schema": "pg_catalog",
+      "column_name": "normalized_question",
+      "is_nullable": "YES",
+      "is_generated": "ALWAYS",
+      "column_default": null,
+      "ordinal_position": 14,
+      "generation_expression": "btrim(question)"
+    },
+    {
+      "udt_name": "uuid",
+      "data_type": "uuid",
+      "table_name": "assignments",
+      "udt_schema": "pg_catalog",
+      "column_name": "id",
+      "is_nullable": "NO",
+      "is_generated": "NEVER",
+      "column_default": "gen_random_uuid()",
+      "ordinal_position": 1,
+      "generation_expression": null
+    },
+    {
+      "udt_name": "uuid",
+      "data_type": "uuid",
+      "table_name": "assignments",
+      "udt_schema": "pg_catalog",
+      "column_name": "user_id",
+      "is_nullable": "NO",
+      "is_generated": "NEVER",
+      "column_default": null,
+      "ordinal_position": 2,
+      "generation_expression": null
+    },
+    {
+      "udt_name": "text",
+      "data_type": "text",
+      "table_name": "assignments",
+      "udt_schema": "pg_catalog",
+      "column_name": "title",
+      "is_nullable": "NO",
+      "is_generated": "NEVER",
+      "column_default": null,
+      "ordinal_position": 3,
+      "generation_expression": null
+    },
+    {
+      "udt_name": "text",
+      "data_type": "text",
+      "table_name": "assignments",
+      "udt_schema": "pg_catalog",
+      "column_name": "course",
+      "is_nullable": "NO",
+      "is_generated": "NEVER",
+      "column_default": "'Algebra 1'::text",
+      "ordinal_position": 4,
+      "generation_expression": null
+    },
+    {
+      "udt_name": "date",
+      "data_type": "date",
+      "table_name": "assignments",
+      "udt_schema": "pg_catalog",
+      "column_name": "due_date",
+      "is_nullable": "YES",
+      "is_generated": "NEVER",
+      "column_default": null,
+      "ordinal_position": 5,
+      "generation_expression": null
+    },
+    {
+      "udt_name": "timestamptz",
+      "data_type": "timestamp with time zone",
+      "table_name": "assignments",
+      "udt_schema": "pg_catalog",
+      "column_name": "created_at",
+      "is_nullable": "NO",
+      "is_generated": "NEVER",
+      "column_default": "now()",
+      "ordinal_position": 6,
+      "generation_expression": null
+    },
+    {
+      "udt_name": "uuid",
+      "data_type": "uuid",
+      "table_name": "conversation_messages",
+      "udt_schema": "pg_catalog",
+      "column_name": "id",
+      "is_nullable": "NO",
+      "is_generated": "NEVER",
+      "column_default": "gen_random_uuid()",
+      "ordinal_position": 1,
+      "generation_expression": null
+    },
+    {
+      "udt_name": "uuid",
+      "data_type": "uuid",
+      "table_name": "conversation_messages",
+      "udt_schema": "pg_catalog",
+      "column_name": "user_id",
+      "is_nullable": "NO",
+      "is_generated": "NEVER",
+      "column_default": null,
+      "ordinal_position": 2,
+      "generation_expression": null
+    },
+    {
+      "udt_name": "uuid",
+      "data_type": "uuid",
+      "table_name": "conversation_messages",
+      "udt_schema": "pg_catalog",
+      "column_name": "session_id",
+      "is_nullable": "NO",
+      "is_generated": "NEVER",
+      "column_default": null,
+      "ordinal_position": 3,
+      "generation_expression": null
+    },
+    {
+      "udt_name": "text",
+      "data_type": "text",
+      "table_name": "conversation_messages",
+      "udt_schema": "pg_catalog",
+      "column_name": "role",
+      "is_nullable": "NO",
+      "is_generated": "NEVER",
+      "column_default": null,
+      "ordinal_position": 4,
+      "generation_expression": null
+    },
+    {
+      "udt_name": "text",
+      "data_type": "text",
+      "table_name": "conversation_messages",
+      "udt_schema": "pg_catalog",
+      "column_name": "content",
+      "is_nullable": "NO",
+      "is_generated": "NEVER",
+      "column_default": null,
+      "ordinal_position": 5,
+      "generation_expression": null
+    },
+    {
+      "udt_name": "jsonb",
+      "data_type": "jsonb",
+      "table_name": "conversation_messages",
+      "udt_schema": "pg_catalog",
+      "column_name": "metadata",
+      "is_nullable": "NO",
+      "is_generated": "NEVER",
+      "column_default": "'{}'::jsonb",
+      "ordinal_position": 6,
+      "generation_expression": null
+    },
+    {
+      "udt_name": "timestamptz",
+      "data_type": "timestamp with time zone",
+      "table_name": "conversation_messages",
+      "udt_schema": "pg_catalog",
+      "column_name": "created_at",
+      "is_nullable": "NO",
+      "is_generated": "NEVER",
+      "column_default": "now()",
+      "ordinal_position": 7,
+      "generation_expression": null
+    },
+    {
+      "udt_name": "uuid",
+      "data_type": "uuid",
+      "table_name": "feedback_events",
+      "udt_schema": "pg_catalog",
+      "column_name": "id",
+      "is_nullable": "NO",
+      "is_generated": "NEVER",
+      "column_default": "gen_random_uuid()",
+      "ordinal_position": 1,
+      "generation_expression": null
+    },
+    {
+      "udt_name": "uuid",
+      "data_type": "uuid",
+      "table_name": "feedback_events",
+      "udt_schema": "pg_catalog",
+      "column_name": "user_id",
+      "is_nullable": "YES",
+      "is_generated": "NEVER",
+      "column_default": null,
+      "ordinal_position": 2,
+      "generation_expression": null
+    },
+    {
+      "udt_name": "text",
+      "data_type": "text",
+      "table_name": "feedback_events",
+      "udt_schema": "pg_catalog",
+      "column_name": "category",
+      "is_nullable": "NO",
+      "is_generated": "NEVER",
+      "column_default": "'Other'::text",
+      "ordinal_position": 3,
+      "generation_expression": null
+    },
+    {
+      "udt_name": "text",
+      "data_type": "text",
+      "table_name": "feedback_events",
+      "udt_schema": "pg_catalog",
+      "column_name": "message",
+      "is_nullable": "NO",
+      "is_generated": "NEVER",
+      "column_default": null,
+      "ordinal_position": 4,
+      "generation_expression": null
+    },
+    {
+      "udt_name": "text",
+      "data_type": "text",
+      "table_name": "feedback_events",
+      "udt_schema": "pg_catalog",
+      "column_name": "page_url",
+      "is_nullable": "YES",
+      "is_generated": "NEVER",
+      "column_default": "''::text",
+      "ordinal_position": 5,
+      "generation_expression": null
+    },
+    {
+      "udt_name": "jsonb",
+      "data_type": "jsonb",
+      "table_name": "feedback_events",
+      "udt_schema": "pg_catalog",
+      "column_name": "context",
+      "is_nullable": "NO",
+      "is_generated": "NEVER",
+      "column_default": "'{}'::jsonb",
+      "ordinal_position": 6,
+      "generation_expression": null
+    },
+    {
+      "udt_name": "jsonb",
+      "data_type": "jsonb",
+      "table_name": "feedback_events",
+      "udt_schema": "pg_catalog",
+      "column_name": "browser",
+      "is_nullable": "NO",
+      "is_generated": "NEVER",
+      "column_default": "'{}'::jsonb",
+      "ordinal_position": 7,
+      "generation_expression": null
+    },
+    {
+      "udt_name": "timestamptz",
+      "data_type": "timestamp with time zone",
+      "table_name": "feedback_events",
+      "udt_schema": "pg_catalog",
+      "column_name": "created_at",
+      "is_nullable": "NO",
+      "is_generated": "NEVER",
+      "column_default": "now()",
+      "ordinal_position": 8,
+      "generation_expression": null
+    },
+    {
+      "udt_name": "uuid",
+      "data_type": "uuid",
+      "table_name": "learning_memories",
+      "udt_schema": "pg_catalog",
+      "column_name": "id",
+      "is_nullable": "NO",
+      "is_generated": "NEVER",
+      "column_default": "gen_random_uuid()",
+      "ordinal_position": 1,
+      "generation_expression": null
+    },
+    {
+      "udt_name": "uuid",
+      "data_type": "uuid",
+      "table_name": "learning_memories",
+      "udt_schema": "pg_catalog",
+      "column_name": "user_id",
+      "is_nullable": "NO",
+      "is_generated": "NEVER",
+      "column_default": null,
+      "ordinal_position": 2,
+      "generation_expression": null
+    },
+    {
+      "udt_name": "uuid",
+      "data_type": "uuid",
+      "table_name": "learning_memories",
+      "udt_schema": "pg_catalog",
+      "column_name": "session_id",
+      "is_nullable": "YES",
+      "is_generated": "NEVER",
+      "column_default": null,
+      "ordinal_position": 3,
+      "generation_expression": null
+    },
+    {
+      "udt_name": "text",
+      "data_type": "text",
+      "table_name": "learning_memories",
+      "udt_schema": "pg_catalog",
+      "column_name": "topic",
+      "is_nullable": "YES",
+      "is_generated": "NEVER",
+      "column_default": null,
+      "ordinal_position": 4,
+      "generation_expression": null
+    },
+    {
+      "udt_name": "text",
+      "data_type": "text",
+      "table_name": "learning_memories",
+      "udt_schema": "pg_catalog",
+      "column_name": "subtopic",
+      "is_nullable": "YES",
+      "is_generated": "NEVER",
+      "column_default": null,
+      "ordinal_position": 5,
+      "generation_expression": null
+    },
+    {
+      "udt_name": "text",
+      "data_type": "text",
+      "table_name": "learning_memories",
+      "udt_schema": "pg_catalog",
+      "column_name": "skill",
+      "is_nullable": "YES",
+      "is_generated": "NEVER",
+      "column_default": null,
+      "ordinal_position": 6,
+      "generation_expression": null
+    },
+    {
+      "udt_name": "text",
+      "data_type": "text",
+      "table_name": "learning_memories",
+      "udt_schema": "pg_catalog",
+      "column_name": "misconception",
+      "is_nullable": "YES",
+      "is_generated": "NEVER",
+      "column_default": null,
+      "ordinal_position": 7,
+      "generation_expression": null
+    },
+    {
+      "udt_name": "text",
+      "data_type": "text",
+      "table_name": "learning_memories",
+      "udt_schema": "pg_catalog",
+      "column_name": "mistake_pattern",
+      "is_nullable": "YES",
+      "is_generated": "NEVER",
+      "column_default": null,
+      "ordinal_position": 8,
+      "generation_expression": null
+    },
+    {
+      "udt_name": "text",
+      "data_type": "text",
+      "table_name": "learning_memories",
+      "udt_schema": "pg_catalog",
+      "column_name": "hint_level_needed",
+      "is_nullable": "YES",
+      "is_generated": "NEVER",
+      "column_default": null,
+      "ordinal_position": 9,
+      "generation_expression": null
+    },
+    {
+      "udt_name": "text",
+      "data_type": "text",
+      "table_name": "learning_memories",
+      "udt_schema": "pg_catalog",
+      "column_name": "tutoring_summary",
+      "is_nullable": "NO",
+      "is_generated": "NEVER",
+      "column_default": null,
+      "ordinal_position": 10,
+      "generation_expression": null
+    },
+    {
+      "udt_name": "numeric",
+      "data_type": "numeric",
+      "table_name": "learning_memories",
+      "udt_schema": "pg_catalog",
+      "column_name": "confidence_estimate",
+      "is_nullable": "YES",
+      "is_generated": "NEVER",
+      "column_default": null,
+      "ordinal_position": 11,
+      "generation_expression": null
+    },
+    {
+      "udt_name": "timestamptz",
+      "data_type": "timestamp with time zone",
+      "table_name": "learning_memories",
+      "udt_schema": "pg_catalog",
+      "column_name": "created_at",
+      "is_nullable": "NO",
+      "is_generated": "NEVER",
+      "column_default": "now()",
+      "ordinal_position": 12,
+      "generation_expression": null
+    },
+    {
+      "udt_name": "uuid",
+      "data_type": "uuid",
+      "table_name": "learning_profiles",
+      "udt_schema": "pg_catalog",
+      "column_name": "user_id",
+      "is_nullable": "NO",
+      "is_generated": "NEVER",
+      "column_default": null,
+      "ordinal_position": 1,
+      "generation_expression": null
+    },
+    {
+      "udt_name": "jsonb",
+      "data_type": "jsonb",
+      "table_name": "learning_profiles",
+      "udt_schema": "pg_catalog",
+      "column_name": "profile",
+      "is_nullable": "NO",
+      "is_generated": "NEVER",
+      "column_default": "'{}'::jsonb",
+      "ordinal_position": 2,
+      "generation_expression": null
+    },
+    {
+      "udt_name": "text",
+      "data_type": "text",
+      "table_name": "learning_profiles",
+      "udt_schema": "pg_catalog",
+      "column_name": "preferred_tutoring_style",
+      "is_nullable": "NO",
+      "is_generated": "NEVER",
+      "column_default": "'guided hints'::text",
+      "ordinal_position": 3,
+      "generation_expression": null
+    },
+    {
+      "udt_name": "text",
+      "data_type": "text",
+      "table_name": "learning_profiles",
+      "udt_schema": "pg_catalog",
+      "column_name": "pacing_preference",
+      "is_nullable": "NO",
+      "is_generated": "NEVER",
+      "column_default": "'balanced'::text",
+      "ordinal_position": 4,
+      "generation_expression": null
+    },
+    {
+      "udt_name": "text",
+      "data_type": "text",
+      "table_name": "learning_profiles",
+      "udt_schema": "pg_catalog",
+      "column_name": "independence_level",
+      "is_nullable": "NO",
+      "is_generated": "NEVER",
+      "column_default": "'guided'::text",
+      "ordinal_position": 5,
+      "generation_expression": null
+    },
+    {
+      "udt_name": "text",
+      "data_type": "text",
+      "table_name": "learning_profiles",
+      "udt_schema": "pg_catalog",
+      "column_name": "hint_detail_preference",
+      "is_nullable": "NO",
+      "is_generated": "NEVER",
+      "column_default": "'balanced'::text",
+      "ordinal_position": 6,
+      "generation_expression": null
+    },
+    {
+      "udt_name": "jsonb",
+      "data_type": "jsonb",
+      "table_name": "learning_profiles",
+      "udt_schema": "pg_catalog",
+      "column_name": "confidence_by_topic",
+      "is_nullable": "NO",
+      "is_generated": "NEVER",
+      "column_default": "'{}'::jsonb",
+      "ordinal_position": 7,
+      "generation_expression": null
+    },
+    {
+      "udt_name": "_text",
+      "data_type": "ARRAY",
+      "table_name": "learning_profiles",
+      "udt_schema": "pg_catalog",
+      "column_name": "recently_practiced_topics",
+      "is_nullable": "NO",
+      "is_generated": "NEVER",
+      "column_default": "'{}'::text[]",
+      "ordinal_position": 8,
+      "generation_expression": null
+    },
+    {
+      "udt_name": "int4",
+      "data_type": "integer",
+      "table_name": "learning_profiles",
+      "udt_schema": "pg_catalog",
+      "column_name": "evidence_count",
+      "is_nullable": "NO",
+      "is_generated": "NEVER",
+      "column_default": "0",
+      "ordinal_position": 9,
+      "generation_expression": null
+    },
+    {
+      "udt_name": "timestamptz",
+      "data_type": "timestamp with time zone",
+      "table_name": "learning_profiles",
+      "udt_schema": "pg_catalog",
+      "column_name": "created_at",
+      "is_nullable": "NO",
+      "is_generated": "NEVER",
+      "column_default": "now()",
+      "ordinal_position": 10,
+      "generation_expression": null
+    },
+    {
+      "udt_name": "timestamptz",
+      "data_type": "timestamp with time zone",
+      "table_name": "learning_profiles",
+      "udt_schema": "pg_catalog",
+      "column_name": "updated_at",
+      "is_nullable": "NO",
+      "is_generated": "NEVER",
+      "column_default": "now()",
+      "ordinal_position": 11,
+      "generation_expression": null
+    },
+    {
+      "udt_name": "uuid",
+      "data_type": "uuid",
+      "table_name": "learning_sessions",
+      "udt_schema": "pg_catalog",
+      "column_name": "id",
+      "is_nullable": "NO",
+      "is_generated": "NEVER",
+      "column_default": "gen_random_uuid()",
+      "ordinal_position": 1,
+      "generation_expression": null
+    },
+    {
+      "udt_name": "uuid",
+      "data_type": "uuid",
+      "table_name": "learning_sessions",
+      "udt_schema": "pg_catalog",
+      "column_name": "user_id",
+      "is_nullable": "NO",
+      "is_generated": "NEVER",
+      "column_default": null,
+      "ordinal_position": 2,
+      "generation_expression": null
+    },
+    {
+      "udt_name": "text",
+      "data_type": "text",
+      "table_name": "learning_sessions",
+      "udt_schema": "pg_catalog",
+      "column_name": "topic",
+      "is_nullable": "YES",
+      "is_generated": "NEVER",
+      "column_default": null,
+      "ordinal_position": 3,
+      "generation_expression": null
+    },
+    {
+      "udt_name": "text",
+      "data_type": "text",
+      "table_name": "learning_sessions",
+      "udt_schema": "pg_catalog",
+      "column_name": "subtopic",
+      "is_nullable": "YES",
+      "is_generated": "NEVER",
+      "column_default": null,
+      "ordinal_position": 4,
+      "generation_expression": null
+    },
+    {
+      "udt_name": "text",
+      "data_type": "text",
+      "table_name": "learning_sessions",
+      "udt_schema": "pg_catalog",
+      "column_name": "status",
+      "is_nullable": "NO",
+      "is_generated": "NEVER",
+      "column_default": "'active'::text",
+      "ordinal_position": 5,
+      "generation_expression": null
+    },
+    {
+      "udt_name": "text",
+      "data_type": "text",
+      "table_name": "learning_sessions",
+      "udt_schema": "pg_catalog",
+      "column_name": "current_problem",
+      "is_nullable": "YES",
+      "is_generated": "NEVER",
+      "column_default": null,
+      "ordinal_position": 6,
+      "generation_expression": null
+    },
+    {
+      "udt_name": "text",
+      "data_type": "text",
+      "table_name": "learning_sessions",
+      "udt_schema": "pg_catalog",
+      "column_name": "summary",
+      "is_nullable": "YES",
+      "is_generated": "NEVER",
+      "column_default": null,
+      "ordinal_position": 7,
+      "generation_expression": null
+    },
+    {
+      "udt_name": "jsonb",
+      "data_type": "jsonb",
+      "table_name": "learning_sessions",
+      "udt_schema": "pg_catalog",
+      "column_name": "metadata",
+      "is_nullable": "NO",
+      "is_generated": "NEVER",
+      "column_default": "'{}'::jsonb",
+      "ordinal_position": 8,
+      "generation_expression": null
+    },
+    {
+      "udt_name": "timestamptz",
+      "data_type": "timestamp with time zone",
+      "table_name": "learning_sessions",
+      "udt_schema": "pg_catalog",
+      "column_name": "started_at",
+      "is_nullable": "NO",
+      "is_generated": "NEVER",
+      "column_default": "now()",
+      "ordinal_position": 9,
+      "generation_expression": null
+    },
+    {
+      "udt_name": "timestamptz",
+      "data_type": "timestamp with time zone",
+      "table_name": "learning_sessions",
+      "udt_schema": "pg_catalog",
+      "column_name": "ended_at",
+      "is_nullable": "YES",
+      "is_generated": "NEVER",
+      "column_default": null,
+      "ordinal_position": 10,
+      "generation_expression": null
+    },
+    {
+      "udt_name": "timestamptz",
+      "data_type": "timestamp with time zone",
+      "table_name": "learning_sessions",
+      "udt_schema": "pg_catalog",
+      "column_name": "updated_at",
+      "is_nullable": "NO",
+      "is_generated": "NEVER",
+      "column_default": "now()",
+      "ordinal_position": 11,
+      "generation_expression": null
+    },
+    {
+      "udt_name": "timestamptz",
+      "data_type": "timestamp with time zone",
+      "table_name": "learning_sessions",
+      "udt_schema": "pg_catalog",
+      "column_name": "last_message_at",
+      "is_nullable": "YES",
+      "is_generated": "NEVER",
+      "column_default": null,
+      "ordinal_position": 12,
+      "generation_expression": null
+    },
+    {
+      "udt_name": "text",
+      "data_type": "text",
+      "table_name": "learning_sessions",
+      "udt_schema": "pg_catalog",
+      "column_name": "pinned_problem",
+      "is_nullable": "YES",
+      "is_generated": "NEVER",
+      "column_default": null,
+      "ordinal_position": 13,
+      "generation_expression": null
+    },
+    {
+      "udt_name": "jsonb",
+      "data_type": "jsonb",
+      "table_name": "learning_sessions",
+      "udt_schema": "pg_catalog",
+      "column_name": "uploaded_assets",
+      "is_nullable": "NO",
+      "is_generated": "NEVER",
+      "column_default": "'[]'::jsonb",
+      "ordinal_position": 14,
+      "generation_expression": null
+    },
+    {
+      "udt_name": "jsonb",
+      "data_type": "jsonb",
+      "table_name": "learning_sessions",
+      "udt_schema": "pg_catalog",
+      "column_name": "tutor_thread",
+      "is_nullable": "NO",
+      "is_generated": "NEVER",
+      "column_default": "'{}'::jsonb",
+      "ordinal_position": 15,
+      "generation_expression": null
+    },
+    {
+      "udt_name": "timestamptz",
+      "data_type": "timestamp with time zone",
+      "table_name": "learning_sessions",
+      "udt_schema": "pg_catalog",
+      "column_name": "completed_at",
+      "is_nullable": "YES",
+      "is_generated": "NEVER",
+      "column_default": null,
+      "ordinal_position": 16,
+      "generation_expression": null
+    },
+    {
+      "udt_name": "uuid",
+      "data_type": "uuid",
+      "table_name": "learning_signals",
+      "udt_schema": "pg_catalog",
+      "column_name": "id",
+      "is_nullable": "NO",
+      "is_generated": "NEVER",
+      "column_default": "gen_random_uuid()",
+      "ordinal_position": 1,
+      "generation_expression": null
+    },
+    {
+      "udt_name": "uuid",
+      "data_type": "uuid",
+      "table_name": "learning_signals",
+      "udt_schema": "pg_catalog",
+      "column_name": "user_id",
+      "is_nullable": "NO",
+      "is_generated": "NEVER",
+      "column_default": null,
+      "ordinal_position": 2,
+      "generation_expression": null
+    },
+    {
+      "udt_name": "uuid",
+      "data_type": "uuid",
+      "table_name": "learning_signals",
+      "udt_schema": "pg_catalog",
+      "column_name": "session_id",
+      "is_nullable": "YES",
+      "is_generated": "NEVER",
+      "column_default": null,
+      "ordinal_position": 3,
+      "generation_expression": null
+    },
+    {
+      "udt_name": "text",
+      "data_type": "text",
+      "table_name": "learning_signals",
+      "udt_schema": "pg_catalog",
+      "column_name": "signal_type",
+      "is_nullable": "NO",
+      "is_generated": "NEVER",
+      "column_default": null,
+      "ordinal_position": 4,
+      "generation_expression": null
+    },
+    {
+      "udt_name": "text",
+      "data_type": "text",
+      "table_name": "learning_signals",
+      "udt_schema": "pg_catalog",
+      "column_name": "topic",
+      "is_nullable": "YES",
+      "is_generated": "NEVER",
+      "column_default": null,
+      "ordinal_position": 5,
+      "generation_expression": null
+    },
+    {
+      "udt_name": "text",
+      "data_type": "text",
+      "table_name": "learning_signals",
+      "udt_schema": "pg_catalog",
+      "column_name": "skill",
+      "is_nullable": "YES",
+      "is_generated": "NEVER",
+      "column_default": null,
+      "ordinal_position": 6,
+      "generation_expression": null
+    },
+    {
+      "udt_name": "numeric",
+      "data_type": "numeric",
+      "table_name": "learning_signals",
+      "udt_schema": "pg_catalog",
+      "column_name": "confidence",
+      "is_nullable": "YES",
+      "is_generated": "NEVER",
+      "column_default": null,
+      "ordinal_position": 7,
+      "generation_expression": null
+    },
+    {
+      "udt_name": "jsonb",
+      "data_type": "jsonb",
+      "table_name": "learning_signals",
+      "udt_schema": "pg_catalog",
+      "column_name": "metadata",
+      "is_nullable": "NO",
+      "is_generated": "NEVER",
+      "column_default": "'{}'::jsonb",
+      "ordinal_position": 8,
+      "generation_expression": null
+    },
+    {
+      "udt_name": "timestamptz",
+      "data_type": "timestamp with time zone",
+      "table_name": "learning_signals",
+      "udt_schema": "pg_catalog",
+      "column_name": "created_at",
+      "is_nullable": "NO",
+      "is_generated": "NEVER",
+      "column_default": "now()",
+      "ordinal_position": 9,
+      "generation_expression": null
+    },
+    {
+      "udt_name": "uuid",
+      "data_type": "uuid",
+      "table_name": "practice_attempts",
+      "udt_schema": "pg_catalog",
+      "column_name": "id",
+      "is_nullable": "NO",
+      "is_generated": "NEVER",
+      "column_default": "gen_random_uuid()",
+      "ordinal_position": 1,
+      "generation_expression": null
+    },
+    {
+      "udt_name": "uuid",
+      "data_type": "uuid",
+      "table_name": "practice_attempts",
+      "udt_schema": "pg_catalog",
+      "column_name": "practice_question_id",
+      "is_nullable": "NO",
+      "is_generated": "NEVER",
+      "column_default": null,
+      "ordinal_position": 2,
+      "generation_expression": null
+    },
+    {
+      "udt_name": "uuid",
+      "data_type": "uuid",
+      "table_name": "practice_attempts",
+      "udt_schema": "pg_catalog",
+      "column_name": "user_id",
+      "is_nullable": "NO",
+      "is_generated": "NEVER",
+      "column_default": null,
+      "ordinal_position": 3,
+      "generation_expression": null
+    },
+    {
+      "udt_name": "text",
+      "data_type": "text",
+      "table_name": "practice_attempts",
+      "udt_schema": "pg_catalog",
+      "column_name": "attempt_text",
+      "is_nullable": "NO",
+      "is_generated": "NEVER",
+      "column_default": null,
+      "ordinal_position": 4,
+      "generation_expression": null
+    },
+    {
+      "udt_name": "bool",
+      "data_type": "boolean",
+      "table_name": "practice_attempts",
+      "udt_schema": "pg_catalog",
+      "column_name": "is_correct",
+      "is_nullable": "YES",
+      "is_generated": "NEVER",
+      "column_default": null,
+      "ordinal_position": 5,
+      "generation_expression": null
+    },
+    {
+      "udt_name": "jsonb",
+      "data_type": "jsonb",
+      "table_name": "practice_attempts",
+      "udt_schema": "pg_catalog",
+      "column_name": "feedback_json",
+      "is_nullable": "YES",
+      "is_generated": "NEVER",
+      "column_default": null,
+      "ordinal_position": 6,
+      "generation_expression": null
+    },
+    {
+      "udt_name": "timestamptz",
+      "data_type": "timestamp with time zone",
+      "table_name": "practice_attempts",
+      "udt_schema": "pg_catalog",
+      "column_name": "created_at",
+      "is_nullable": "NO",
+      "is_generated": "NEVER",
+      "column_default": "now()",
+      "ordinal_position": 7,
+      "generation_expression": null
+    },
+    {
+      "udt_name": "uuid",
+      "data_type": "uuid",
+      "table_name": "practice_questions",
+      "udt_schema": "pg_catalog",
+      "column_name": "id",
+      "is_nullable": "NO",
+      "is_generated": "NEVER",
+      "column_default": "gen_random_uuid()",
+      "ordinal_position": 1,
+      "generation_expression": null
+    },
+    {
+      "udt_name": "uuid",
+      "data_type": "uuid",
+      "table_name": "practice_questions",
+      "udt_schema": "pg_catalog",
+      "column_name": "practice_set_id",
+      "is_nullable": "NO",
+      "is_generated": "NEVER",
+      "column_default": null,
+      "ordinal_position": 2,
+      "generation_expression": null
+    },
+    {
+      "udt_name": "int4",
+      "data_type": "integer",
+      "table_name": "practice_questions",
+      "udt_schema": "pg_catalog",
+      "column_name": "question_order",
+      "is_nullable": "NO",
+      "is_generated": "NEVER",
+      "column_default": "1",
+      "ordinal_position": 3,
+      "generation_expression": null
+    },
+    {
+      "udt_name": "text",
+      "data_type": "text",
+      "table_name": "practice_questions",
+      "udt_schema": "pg_catalog",
+      "column_name": "question_text",
+      "is_nullable": "NO",
+      "is_generated": "NEVER",
+      "column_default": null,
+      "ordinal_position": 4,
+      "generation_expression": null
+    },
+    {
+      "udt_name": "jsonb",
+      "data_type": "jsonb",
+      "table_name": "practice_questions",
+      "udt_schema": "pg_catalog",
+      "column_name": "answer_json",
+      "is_nullable": "NO",
+      "is_generated": "NEVER",
+      "column_default": null,
+      "ordinal_position": 5,
+      "generation_expression": null
+    },
+    {
+      "udt_name": "jsonb",
+      "data_type": "jsonb",
+      "table_name": "practice_questions",
+      "udt_schema": "pg_catalog",
+      "column_name": "solution_steps_json",
+      "is_nullable": "NO",
+      "is_generated": "NEVER",
+      "column_default": null,
+      "ordinal_position": 6,
+      "generation_expression": null
+    },
+    {
+      "udt_name": "jsonb",
+      "data_type": "jsonb",
+      "table_name": "practice_questions",
+      "udt_schema": "pg_catalog",
+      "column_name": "hints_json",
+      "is_nullable": "NO",
+      "is_generated": "NEVER",
+      "column_default": "'[]'::jsonb",
+      "ordinal_position": 7,
+      "generation_expression": null
+    },
+    {
+      "udt_name": "jsonb",
+      "data_type": "jsonb",
+      "table_name": "practice_questions",
+      "udt_schema": "pg_catalog",
+      "column_name": "common_mistakes_json",
+      "is_nullable": "NO",
+      "is_generated": "NEVER",
+      "column_default": "'[]'::jsonb",
+      "ordinal_position": 8,
+      "generation_expression": null
+    },
+    {
+      "udt_name": "jsonb",
+      "data_type": "jsonb",
+      "table_name": "practice_questions",
+      "udt_schema": "pg_catalog",
+      "column_name": "tags_json",
+      "is_nullable": "NO",
+      "is_generated": "NEVER",
+      "column_default": "'[]'::jsonb",
+      "ordinal_position": 9,
+      "generation_expression": null
+    },
+    {
+      "udt_name": "timestamptz",
+      "data_type": "timestamp with time zone",
+      "table_name": "practice_questions",
+      "udt_schema": "pg_catalog",
+      "column_name": "created_at",
+      "is_nullable": "NO",
+      "is_generated": "NEVER",
+      "column_default": "now()",
+      "ordinal_position": 10,
+      "generation_expression": null
+    },
+    {
+      "udt_name": "uuid",
+      "data_type": "uuid",
+      "table_name": "practice_questions",
+      "udt_schema": "pg_catalog",
+      "column_name": "user_id",
+      "is_nullable": "NO",
+      "is_generated": "NEVER",
+      "column_default": null,
+      "ordinal_position": 11,
+      "generation_expression": null
+    },
+    {
+      "udt_name": "uuid",
+      "data_type": "uuid",
+      "table_name": "practice_sets",
+      "udt_schema": "pg_catalog",
+      "column_name": "id",
+      "is_nullable": "NO",
+      "is_generated": "NEVER",
+      "column_default": "gen_random_uuid()",
+      "ordinal_position": 1,
+      "generation_expression": null
+    },
+    {
+      "udt_name": "uuid",
+      "data_type": "uuid",
+      "table_name": "practice_sets",
+      "udt_schema": "pg_catalog",
+      "column_name": "user_id",
+      "is_nullable": "NO",
+      "is_generated": "NEVER",
+      "column_default": null,
+      "ordinal_position": 2,
+      "generation_expression": null
+    },
+    {
+      "udt_name": "text",
+      "data_type": "text",
+      "table_name": "practice_sets",
+      "udt_schema": "pg_catalog",
+      "column_name": "title",
+      "is_nullable": "NO",
+      "is_generated": "NEVER",
+      "column_default": null,
+      "ordinal_position": 3,
+      "generation_expression": null
+    },
+    {
+      "udt_name": "text",
+      "data_type": "text",
+      "table_name": "practice_sets",
+      "udt_schema": "pg_catalog",
+      "column_name": "topic_tag",
+      "is_nullable": "NO",
+      "is_generated": "NEVER",
+      "column_default": null,
+      "ordinal_position": 4,
+      "generation_expression": null
+    },
+    {
+      "udt_name": "int4",
+      "data_type": "integer",
+      "table_name": "practice_sets",
+      "udt_schema": "pg_catalog",
+      "column_name": "difficulty",
+      "is_nullable": "NO",
+      "is_generated": "NEVER",
+      "column_default": null,
+      "ordinal_position": 5,
+      "generation_expression": null
+    },
+    {
+      "udt_name": "int4",
+      "data_type": "integer",
+      "table_name": "practice_sets",
+      "udt_schema": "pg_catalog",
+      "column_name": "num_questions",
+      "is_nullable": "NO",
+      "is_generated": "NEVER",
+      "column_default": null,
+      "ordinal_position": 6,
+      "generation_expression": null
+    },
+    {
+      "udt_name": "uuid",
+      "data_type": "uuid",
+      "table_name": "practice_sets",
+      "udt_schema": "pg_catalog",
+      "column_name": "source_problem_id",
+      "is_nullable": "YES",
+      "is_generated": "NEVER",
+      "column_default": null,
+      "ordinal_position": 7,
+      "generation_expression": null
+    },
+    {
+      "udt_name": "timestamptz",
+      "data_type": "timestamp with time zone",
+      "table_name": "practice_sets",
+      "udt_schema": "pg_catalog",
+      "column_name": "created_at",
+      "is_nullable": "NO",
+      "is_generated": "NEVER",
+      "column_default": "now()",
+      "ordinal_position": 8,
+      "generation_expression": null
+    },
+    {
+      "udt_name": "uuid",
+      "data_type": "uuid",
+      "table_name": "problem_attempts",
+      "udt_schema": "pg_catalog",
+      "column_name": "id",
+      "is_nullable": "NO",
+      "is_generated": "NEVER",
+      "column_default": "gen_random_uuid()",
+      "ordinal_position": 1,
+      "generation_expression": null
+    },
+    {
+      "udt_name": "uuid",
+      "data_type": "uuid",
+      "table_name": "problem_attempts",
+      "udt_schema": "pg_catalog",
+      "column_name": "problem_id",
+      "is_nullable": "NO",
+      "is_generated": "NEVER",
+      "column_default": null,
+      "ordinal_position": 2,
+      "generation_expression": null
+    },
+    {
+      "udt_name": "uuid",
+      "data_type": "uuid",
+      "table_name": "problem_attempts",
+      "udt_schema": "pg_catalog",
+      "column_name": "user_id",
+      "is_nullable": "NO",
+      "is_generated": "NEVER",
+      "column_default": null,
+      "ordinal_position": 3,
+      "generation_expression": null
+    },
+    {
+      "udt_name": "text",
+      "data_type": "text",
+      "table_name": "problem_attempts",
+      "udt_schema": "pg_catalog",
+      "column_name": "attempt_text",
+      "is_nullable": "NO",
+      "is_generated": "NEVER",
+      "column_default": null,
+      "ordinal_position": 4,
+      "generation_expression": null
+    },
+    {
+      "udt_name": "bool",
+      "data_type": "boolean",
+      "table_name": "problem_attempts",
+      "udt_schema": "pg_catalog",
+      "column_name": "is_correct",
+      "is_nullable": "YES",
+      "is_generated": "NEVER",
+      "column_default": null,
+      "ordinal_position": 5,
+      "generation_expression": null
+    },
+    {
+      "udt_name": "text",
+      "data_type": "text",
+      "table_name": "problem_attempts",
+      "udt_schema": "pg_catalog",
+      "column_name": "feedback_summary",
+      "is_nullable": "YES",
+      "is_generated": "NEVER",
+      "column_default": null,
+      "ordinal_position": 6,
+      "generation_expression": null
+    },
+    {
+      "udt_name": "timestamptz",
+      "data_type": "timestamp with time zone",
+      "table_name": "problem_attempts",
+      "udt_schema": "pg_catalog",
+      "column_name": "created_at",
+      "is_nullable": "NO",
+      "is_generated": "NEVER",
+      "column_default": "now()",
+      "ordinal_position": 7,
+      "generation_expression": null
+    },
+    {
+      "udt_name": "uuid",
+      "data_type": "uuid",
+      "table_name": "problem_help_messages",
+      "udt_schema": "pg_catalog",
+      "column_name": "id",
+      "is_nullable": "NO",
+      "is_generated": "NEVER",
+      "column_default": "gen_random_uuid()",
+      "ordinal_position": 1,
+      "generation_expression": null
+    },
+    {
+      "udt_name": "uuid",
+      "data_type": "uuid",
+      "table_name": "problem_help_messages",
+      "udt_schema": "pg_catalog",
+      "column_name": "problem_id",
+      "is_nullable": "NO",
+      "is_generated": "NEVER",
+      "column_default": null,
+      "ordinal_position": 2,
+      "generation_expression": null
+    },
+    {
+      "udt_name": "uuid",
+      "data_type": "uuid",
+      "table_name": "problem_help_messages",
+      "udt_schema": "pg_catalog",
+      "column_name": "user_id",
+      "is_nullable": "NO",
+      "is_generated": "NEVER",
+      "column_default": null,
+      "ordinal_position": 3,
+      "generation_expression": null
+    },
+    {
+      "udt_name": "text",
+      "data_type": "text",
+      "table_name": "problem_help_messages",
+      "udt_schema": "pg_catalog",
+      "column_name": "role",
+      "is_nullable": "NO",
+      "is_generated": "NEVER",
+      "column_default": null,
+      "ordinal_position": 4,
+      "generation_expression": null
+    },
+    {
+      "udt_name": "help_mode",
+      "data_type": "USER-DEFINED",
+      "table_name": "problem_help_messages",
+      "udt_schema": "public",
+      "column_name": "mode",
+      "is_nullable": "YES",
+      "is_generated": "NEVER",
+      "column_default": null,
+      "ordinal_position": 5,
+      "generation_expression": null
+    },
+    {
+      "udt_name": "text",
+      "data_type": "text",
+      "table_name": "problem_help_messages",
+      "udt_schema": "pg_catalog",
+      "column_name": "content",
+      "is_nullable": "NO",
+      "is_generated": "NEVER",
+      "column_default": null,
+      "ordinal_position": 6,
+      "generation_expression": null
+    },
+    {
+      "udt_name": "text",
+      "data_type": "text",
+      "table_name": "problem_help_messages",
+      "udt_schema": "pg_catalog",
+      "column_name": "model",
+      "is_nullable": "YES",
+      "is_generated": "NEVER",
+      "column_default": null,
+      "ordinal_position": 7,
+      "generation_expression": null
+    },
+    {
+      "udt_name": "timestamptz",
+      "data_type": "timestamp with time zone",
+      "table_name": "problem_help_messages",
+      "udt_schema": "pg_catalog",
+      "column_name": "created_at",
+      "is_nullable": "NO",
+      "is_generated": "NEVER",
+      "column_default": "now()",
+      "ordinal_position": 8,
+      "generation_expression": null
+    },
+    {
+      "udt_name": "uuid",
+      "data_type": "uuid",
+      "table_name": "profiles",
+      "udt_schema": "pg_catalog",
+      "column_name": "id",
+      "is_nullable": "NO",
+      "is_generated": "NEVER",
+      "column_default": null,
+      "ordinal_position": 1,
+      "generation_expression": null
+    },
+    {
+      "udt_name": "text",
+      "data_type": "text",
+      "table_name": "profiles",
+      "udt_schema": "pg_catalog",
+      "column_name": "email",
+      "is_nullable": "YES",
+      "is_generated": "NEVER",
+      "column_default": null,
+      "ordinal_position": 2,
+      "generation_expression": null
+    },
+    {
+      "udt_name": "text",
+      "data_type": "text",
+      "table_name": "profiles",
+      "udt_schema": "pg_catalog",
+      "column_name": "plan",
+      "is_nullable": "NO",
+      "is_generated": "NEVER",
+      "column_default": "'free'::text",
+      "ordinal_position": 3,
+      "generation_expression": null
+    },
+    {
+      "udt_name": "text",
+      "data_type": "text",
+      "table_name": "profiles",
+      "udt_schema": "pg_catalog",
+      "column_name": "subscription_status",
+      "is_nullable": "YES",
+      "is_generated": "NEVER",
+      "column_default": "'inactive'::text",
+      "ordinal_position": 4,
+      "generation_expression": null
+    },
+    {
+      "udt_name": "int4",
+      "data_type": "integer",
+      "table_name": "profiles",
+      "udt_schema": "pg_catalog",
+      "column_name": "assignments_created_count",
+      "is_nullable": "NO",
+      "is_generated": "NEVER",
+      "column_default": "0",
+      "ordinal_position": 5,
+      "generation_expression": null
+    },
+    {
+      "udt_name": "int4",
+      "data_type": "integer",
+      "table_name": "profiles",
+      "udt_schema": "pg_catalog",
+      "column_name": "practice_sets_created_count",
+      "is_nullable": "NO",
+      "is_generated": "NEVER",
+      "column_default": "0",
+      "ordinal_position": 6,
+      "generation_expression": null
+    },
+    {
+      "udt_name": "int4",
+      "data_type": "integer",
+      "table_name": "profiles",
+      "udt_schema": "pg_catalog",
+      "column_name": "help_messages_used_count",
+      "is_nullable": "NO",
+      "is_generated": "NEVER",
+      "column_default": "0",
+      "ordinal_position": 7,
+      "generation_expression": null
+    },
+    {
+      "udt_name": "text",
+      "data_type": "text",
+      "table_name": "profiles",
+      "udt_schema": "pg_catalog",
+      "column_name": "stripe_customer_id",
+      "is_nullable": "YES",
+      "is_generated": "NEVER",
+      "column_default": null,
+      "ordinal_position": 8,
+      "generation_expression": null
+    },
+    {
+      "udt_name": "timestamptz",
+      "data_type": "timestamp with time zone",
+      "table_name": "profiles",
+      "udt_schema": "pg_catalog",
+      "column_name": "created_at",
+      "is_nullable": "YES",
+      "is_generated": "NEVER",
+      "column_default": "now()",
+      "ordinal_position": 9,
+      "generation_expression": null
+    },
+    {
+      "udt_name": "timestamptz",
+      "data_type": "timestamp with time zone",
+      "table_name": "profiles",
+      "udt_schema": "pg_catalog",
+      "column_name": "updated_at",
+      "is_nullable": "NO",
+      "is_generated": "NEVER",
+      "column_default": "now()",
+      "ordinal_position": 10,
+      "generation_expression": null
+    },
+    {
+      "udt_name": "uuid",
+      "data_type": "uuid",
+      "table_name": "sessions",
+      "udt_schema": "pg_catalog",
+      "column_name": "id",
+      "is_nullable": "NO",
+      "is_generated": "NEVER",
+      "column_default": "gen_random_uuid()",
+      "ordinal_position": 1,
+      "generation_expression": null
+    },
+    {
+      "udt_name": "uuid",
+      "data_type": "uuid",
+      "table_name": "sessions",
+      "udt_schema": "pg_catalog",
+      "column_name": "user_id",
+      "is_nullable": "NO",
+      "is_generated": "NEVER",
+      "column_default": null,
+      "ordinal_position": 2,
+      "generation_expression": null
+    },
+    {
+      "udt_name": "text",
+      "data_type": "text",
+      "table_name": "sessions",
+      "udt_schema": "pg_catalog",
+      "column_name": "topic",
+      "is_nullable": "YES",
+      "is_generated": "NEVER",
+      "column_default": null,
+      "ordinal_position": 3,
+      "generation_expression": null
+    },
+    {
+      "udt_name": "text",
+      "data_type": "text",
+      "table_name": "sessions",
+      "udt_schema": "pg_catalog",
+      "column_name": "problem_text",
+      "is_nullable": "YES",
+      "is_generated": "NEVER",
+      "column_default": null,
+      "ordinal_position": 4,
+      "generation_expression": null
+    },
+    {
+      "udt_name": "text",
+      "data_type": "text",
+      "table_name": "sessions",
+      "udt_schema": "pg_catalog",
+      "column_name": "screenshot_url",
+      "is_nullable": "YES",
+      "is_generated": "NEVER",
+      "column_default": null,
+      "ordinal_position": 5,
+      "generation_expression": null
+    },
+    {
+      "udt_name": "int4",
+      "data_type": "integer",
+      "table_name": "sessions",
+      "udt_schema": "pg_catalog",
+      "column_name": "hints_used",
+      "is_nullable": "NO",
+      "is_generated": "NEVER",
+      "column_default": "0",
+      "ordinal_position": 6,
+      "generation_expression": null
+    },
+    {
+      "udt_name": "text",
+      "data_type": "text",
+      "table_name": "sessions",
+      "udt_schema": "pg_catalog",
+      "column_name": "completion_status",
+      "is_nullable": "NO",
+      "is_generated": "NEVER",
+      "column_default": "'active'::text",
+      "ordinal_position": 7,
+      "generation_expression": null
+    },
+    {
+      "udt_name": "timestamptz",
+      "data_type": "timestamp with time zone",
+      "table_name": "sessions",
+      "udt_schema": "pg_catalog",
+      "column_name": "created_at",
+      "is_nullable": "NO",
+      "is_generated": "NEVER",
+      "column_default": "now()",
+      "ordinal_position": 8,
+      "generation_expression": null
+    },
+    {
+      "udt_name": "timestamptz",
+      "data_type": "timestamp with time zone",
+      "table_name": "sessions",
+      "udt_schema": "pg_catalog",
+      "column_name": "updated_at",
+      "is_nullable": "NO",
+      "is_generated": "NEVER",
+      "column_default": "now()",
+      "ordinal_position": 9,
+      "generation_expression": null
+    },
+    {
+      "udt_name": "uuid",
+      "data_type": "uuid",
+      "table_name": "tutoring_summaries",
+      "udt_schema": "pg_catalog",
+      "column_name": "id",
+      "is_nullable": "NO",
+      "is_generated": "NEVER",
+      "column_default": "gen_random_uuid()",
+      "ordinal_position": 1,
+      "generation_expression": null
+    },
+    {
+      "udt_name": "uuid",
+      "data_type": "uuid",
+      "table_name": "tutoring_summaries",
+      "udt_schema": "pg_catalog",
+      "column_name": "user_id",
+      "is_nullable": "NO",
+      "is_generated": "NEVER",
+      "column_default": null,
+      "ordinal_position": 2,
+      "generation_expression": null
+    },
+    {
+      "udt_name": "uuid",
+      "data_type": "uuid",
+      "table_name": "tutoring_summaries",
+      "udt_schema": "pg_catalog",
+      "column_name": "session_id",
+      "is_nullable": "YES",
+      "is_generated": "NEVER",
+      "column_default": null,
+      "ordinal_position": 3,
+      "generation_expression": null
+    },
+    {
+      "udt_name": "text",
+      "data_type": "text",
+      "table_name": "tutoring_summaries",
+      "udt_schema": "pg_catalog",
+      "column_name": "summary",
+      "is_nullable": "NO",
+      "is_generated": "NEVER",
+      "column_default": null,
+      "ordinal_position": 4,
+      "generation_expression": null
+    },
+    {
+      "udt_name": "_text",
+      "data_type": "ARRAY",
+      "table_name": "tutoring_summaries",
+      "udt_schema": "pg_catalog",
+      "column_name": "topics",
+      "is_nullable": "NO",
+      "is_generated": "NEVER",
+      "column_default": "'{}'::text[]",
+      "ordinal_position": 5,
+      "generation_expression": null
+    },
+    {
+      "udt_name": "_text",
+      "data_type": "ARRAY",
+      "table_name": "tutoring_summaries",
+      "udt_schema": "pg_catalog",
+      "column_name": "skills",
+      "is_nullable": "NO",
+      "is_generated": "NEVER",
+      "column_default": "'{}'::text[]",
+      "ordinal_position": 6,
+      "generation_expression": null
+    },
+    {
+      "udt_name": "_text",
+      "data_type": "ARRAY",
+      "table_name": "tutoring_summaries",
+      "udt_schema": "pg_catalog",
+      "column_name": "misconceptions",
+      "is_nullable": "NO",
+      "is_generated": "NEVER",
+      "column_default": "'{}'::text[]",
+      "ordinal_position": 7,
+      "generation_expression": null
+    },
+    {
+      "udt_name": "_text",
+      "data_type": "ARRAY",
+      "table_name": "tutoring_summaries",
+      "udt_schema": "pg_catalog",
+      "column_name": "strengths",
+      "is_nullable": "NO",
+      "is_generated": "NEVER",
+      "column_default": "'{}'::text[]",
+      "ordinal_position": 8,
+      "generation_expression": null
+    },
+    {
+      "udt_name": "text",
+      "data_type": "text",
+      "table_name": "tutoring_summaries",
+      "udt_schema": "pg_catalog",
+      "column_name": "confidence_signal",
+      "is_nullable": "YES",
+      "is_generated": "NEVER",
+      "column_default": null,
+      "ordinal_position": 9,
+      "generation_expression": null
+    },
+    {
+      "udt_name": "timestamptz",
+      "data_type": "timestamp with time zone",
+      "table_name": "tutoring_summaries",
+      "udt_schema": "pg_catalog",
+      "column_name": "created_at",
+      "is_nullable": "NO",
+      "is_generated": "NEVER",
+      "column_default": "now()",
+      "ordinal_position": 10,
+      "generation_expression": null
+    },
+    {
+      "udt_name": "jsonb",
+      "data_type": "jsonb",
+      "table_name": "tutoring_summaries",
+      "udt_schema": "pg_catalog",
+      "column_name": "structured_summary",
+      "is_nullable": "NO",
+      "is_generated": "NEVER",
+      "column_default": "'{}'::jsonb",
+      "ordinal_position": 11,
+      "generation_expression": null
+    }
+  ],
+  "indexes": [
+    {
+      "indexdef": "CREATE INDEX assignment_problems_assignment_created_idx ON public.assignment_problems USING btree (assignment_id, created_at)",
+      "indexname": "assignment_problems_assignment_created_idx",
+      "tablename": "assignment_problems",
+      "schemaname": "public",
+      "tablespace": null
+    },
+    {
+      "indexdef": "CREATE UNIQUE INDEX assignment_problems_assignment_id_problem_order_key ON public.assignment_problems USING btree (assignment_id, problem_order)",
+      "indexname": "assignment_problems_assignment_id_problem_order_key",
+      "tablename": "assignment_problems",
+      "schemaname": "public",
+      "tablespace": null
+    },
+    {
+      "indexdef": "CREATE UNIQUE INDEX assignment_problems_assignment_question_key ON public.assignment_problems USING btree (assignment_id, normalized_question)",
+      "indexname": "assignment_problems_assignment_question_key",
+      "tablename": "assignment_problems",
+      "schemaname": "public",
+      "tablespace": null
+    },
+    {
+      "indexdef": "CREATE UNIQUE INDEX assignment_problems_id_user_key ON public.assignment_problems USING btree (id, user_id)",
+      "indexname": "assignment_problems_id_user_key",
+      "tablename": "assignment_problems",
+      "schemaname": "public",
+      "tablespace": null
+    },
+    {
+      "indexdef": "CREATE UNIQUE INDEX assignment_problems_pkey ON public.assignment_problems USING btree (id)",
+      "indexname": "assignment_problems_pkey",
+      "tablename": "assignment_problems",
+      "schemaname": "public",
+      "tablespace": null
+    },
+    {
+      "indexdef": "CREATE INDEX assignment_problems_user_created_idx ON public.assignment_problems USING btree (user_id, created_at DESC)",
+      "indexname": "assignment_problems_user_created_idx",
+      "tablename": "assignment_problems",
+      "schemaname": "public",
+      "tablespace": null
+    },
+    {
+      "indexdef": "CREATE UNIQUE INDEX assignments_id_user_id_key ON public.assignments USING btree (id, user_id)",
+      "indexname": "assignments_id_user_id_key",
+      "tablename": "assignments",
+      "schemaname": "public",
+      "tablespace": null
+    },
+    {
+      "indexdef": "CREATE UNIQUE INDEX assignments_pkey ON public.assignments USING btree (id)",
+      "indexname": "assignments_pkey",
+      "tablename": "assignments",
+      "schemaname": "public",
+      "tablespace": null
+    },
+    {
+      "indexdef": "CREATE INDEX assignments_user_id_idx ON public.assignments USING btree (user_id, created_at DESC)",
+      "indexname": "assignments_user_id_idx",
+      "tablename": "assignments",
+      "schemaname": "public",
+      "tablespace": null
+    },
+    {
+      "indexdef": "CREATE UNIQUE INDEX conversation_messages_pkey ON public.conversation_messages USING btree (id)",
+      "indexname": "conversation_messages_pkey",
+      "tablename": "conversation_messages",
+      "schemaname": "public",
+      "tablespace": null
+    },
+    {
+      "indexdef": "CREATE INDEX conversation_messages_session_created_idx ON public.conversation_messages USING btree (session_id, created_at)",
+      "indexname": "conversation_messages_session_created_idx",
+      "tablename": "conversation_messages",
+      "schemaname": "public",
+      "tablespace": null
+    },
+    {
+      "indexdef": "CREATE INDEX conversation_messages_user_created_idx ON public.conversation_messages USING btree (user_id, created_at DESC)",
+      "indexname": "conversation_messages_user_created_idx",
+      "tablename": "conversation_messages",
+      "schemaname": "public",
+      "tablespace": null
+    },
+    {
+      "indexdef": "CREATE UNIQUE INDEX feedback_events_pkey ON public.feedback_events USING btree (id)",
+      "indexname": "feedback_events_pkey",
+      "tablename": "feedback_events",
+      "schemaname": "public",
+      "tablespace": null
+    },
+    {
+      "indexdef": "CREATE UNIQUE INDEX learning_memories_pkey ON public.learning_memories USING btree (id)",
+      "indexname": "learning_memories_pkey",
+      "tablename": "learning_memories",
+      "schemaname": "public",
+      "tablespace": null
+    },
+    {
+      "indexdef": "CREATE INDEX learning_memories_user_created_idx ON public.learning_memories USING btree (user_id, created_at DESC)",
+      "indexname": "learning_memories_user_created_idx",
+      "tablename": "learning_memories",
+      "schemaname": "public",
+      "tablespace": null
+    },
+    {
+      "indexdef": "CREATE INDEX learning_memories_user_skill_idx ON public.learning_memories USING btree (user_id, skill)",
+      "indexname": "learning_memories_user_skill_idx",
+      "tablename": "learning_memories",
+      "schemaname": "public",
+      "tablespace": null
+    },
+    {
+      "indexdef": "CREATE INDEX learning_memories_user_topic_idx ON public.learning_memories USING btree (user_id, topic)",
+      "indexname": "learning_memories_user_topic_idx",
+      "tablename": "learning_memories",
+      "schemaname": "public",
+      "tablespace": null
+    },
+    {
+      "indexdef": "CREATE UNIQUE INDEX learning_profiles_pkey ON public.learning_profiles USING btree (user_id)",
+      "indexname": "learning_profiles_pkey",
+      "tablename": "learning_profiles",
+      "schemaname": "public",
+      "tablespace": null
+    },
+    {
+      "indexdef": "CREATE UNIQUE INDEX learning_sessions_id_user_id_key ON public.learning_sessions USING btree (id, user_id)",
+      "indexname": "learning_sessions_id_user_id_key",
+      "tablename": "learning_sessions",
+      "schemaname": "public",
+      "tablespace": null
+    },
+    {
+      "indexdef": "CREATE UNIQUE INDEX learning_sessions_pkey ON public.learning_sessions USING btree (id)",
+      "indexname": "learning_sessions_pkey",
+      "tablename": "learning_sessions",
+      "schemaname": "public",
+      "tablespace": null
+    },
+    {
+      "indexdef": "CREATE INDEX learning_sessions_user_updated_idx ON public.learning_sessions USING btree (user_id, updated_at DESC)",
+      "indexname": "learning_sessions_user_updated_idx",
+      "tablename": "learning_sessions",
+      "schemaname": "public",
+      "tablespace": null
+    },
+    {
+      "indexdef": "CREATE UNIQUE INDEX learning_signals_pkey ON public.learning_signals USING btree (id)",
+      "indexname": "learning_signals_pkey",
+      "tablename": "learning_signals",
+      "schemaname": "public",
+      "tablespace": null
+    },
+    {
+      "indexdef": "CREATE INDEX learning_signals_user_created_idx ON public.learning_signals USING btree (user_id, created_at DESC)",
+      "indexname": "learning_signals_user_created_idx",
+      "tablename": "learning_signals",
+      "schemaname": "public",
+      "tablespace": null
+    },
+    {
+      "indexdef": "CREATE INDEX learning_signals_user_topic_idx ON public.learning_signals USING btree (user_id, topic)",
+      "indexname": "learning_signals_user_topic_idx",
+      "tablename": "learning_signals",
+      "schemaname": "public",
+      "tablespace": null
+    },
+    {
+      "indexdef": "CREATE UNIQUE INDEX practice_attempts_pkey ON public.practice_attempts USING btree (id)",
+      "indexname": "practice_attempts_pkey",
+      "tablename": "practice_attempts",
+      "schemaname": "public",
+      "tablespace": null
+    },
+    {
+      "indexdef": "CREATE INDEX practice_attempts_question_id_idx ON public.practice_attempts USING btree (practice_question_id, created_at)",
+      "indexname": "practice_attempts_question_id_idx",
+      "tablename": "practice_attempts",
+      "schemaname": "public",
+      "tablespace": null
+    },
+    {
+      "indexdef": "CREATE UNIQUE INDEX practice_questions_id_user_key ON public.practice_questions USING btree (id, user_id)",
+      "indexname": "practice_questions_id_user_key",
+      "tablename": "practice_questions",
+      "schemaname": "public",
+      "tablespace": null
+    },
+    {
+      "indexdef": "CREATE UNIQUE INDEX practice_questions_pkey ON public.practice_questions USING btree (id)",
+      "indexname": "practice_questions_pkey",
+      "tablename": "practice_questions",
+      "schemaname": "public",
+      "tablespace": null
+    },
+    {
+      "indexdef": "CREATE UNIQUE INDEX practice_questions_practice_set_id_question_order_key ON public.practice_questions USING btree (practice_set_id, question_order)",
+      "indexname": "practice_questions_practice_set_id_question_order_key",
+      "tablename": "practice_questions",
+      "schemaname": "public",
+      "tablespace": null
+    },
+    {
+      "indexdef": "CREATE UNIQUE INDEX practice_sets_id_user_key ON public.practice_sets USING btree (id, user_id)",
+      "indexname": "practice_sets_id_user_key",
+      "tablename": "practice_sets",
+      "schemaname": "public",
+      "tablespace": null
+    },
+    {
+      "indexdef": "CREATE UNIQUE INDEX practice_sets_pkey ON public.practice_sets USING btree (id)",
+      "indexname": "practice_sets_pkey",
+      "tablename": "practice_sets",
+      "schemaname": "public",
+      "tablespace": null
+    },
+    {
+      "indexdef": "CREATE INDEX practice_sets_user_id_idx ON public.practice_sets USING btree (user_id, created_at DESC)",
+      "indexname": "practice_sets_user_id_idx",
+      "tablename": "practice_sets",
+      "schemaname": "public",
+      "tablespace": null
+    },
+    {
+      "indexdef": "CREATE UNIQUE INDEX problem_attempts_pkey ON public.problem_attempts USING btree (id)",
+      "indexname": "problem_attempts_pkey",
+      "tablename": "problem_attempts",
+      "schemaname": "public",
+      "tablespace": null
+    },
+    {
+      "indexdef": "CREATE INDEX problem_attempts_problem_id_idx ON public.problem_attempts USING btree (problem_id, created_at)",
+      "indexname": "problem_attempts_problem_id_idx",
+      "tablename": "problem_attempts",
+      "schemaname": "public",
+      "tablespace": null
+    },
+    {
+      "indexdef": "CREATE UNIQUE INDEX problem_help_messages_pkey ON public.problem_help_messages USING btree (id)",
+      "indexname": "problem_help_messages_pkey",
+      "tablename": "problem_help_messages",
+      "schemaname": "public",
+      "tablespace": null
+    },
+    {
+      "indexdef": "CREATE INDEX problem_help_messages_problem_id_idx ON public.problem_help_messages USING btree (problem_id, created_at)",
+      "indexname": "problem_help_messages_problem_id_idx",
+      "tablename": "problem_help_messages",
+      "schemaname": "public",
+      "tablespace": null
+    },
+    {
+      "indexdef": "CREATE UNIQUE INDEX profiles_pkey ON public.profiles USING btree (id)",
+      "indexname": "profiles_pkey",
+      "tablename": "profiles",
+      "schemaname": "public",
+      "tablespace": null
+    },
+    {
+      "indexdef": "CREATE UNIQUE INDEX sessions_id_user_id_key ON public.sessions USING btree (id, user_id)",
+      "indexname": "sessions_id_user_id_key",
+      "tablename": "sessions",
+      "schemaname": "public",
+      "tablespace": null
+    },
+    {
+      "indexdef": "CREATE UNIQUE INDEX sessions_pkey ON public.sessions USING btree (id)",
+      "indexname": "sessions_pkey",
+      "tablename": "sessions",
+      "schemaname": "public",
+      "tablespace": null
+    },
+    {
+      "indexdef": "CREATE INDEX sessions_user_created_idx ON public.sessions USING btree (user_id, created_at DESC)",
+      "indexname": "sessions_user_created_idx",
+      "tablename": "sessions",
+      "schemaname": "public",
+      "tablespace": null
+    },
+    {
+      "indexdef": "CREATE INDEX sessions_user_status_idx ON public.sessions USING btree (user_id, completion_status)",
+      "indexname": "sessions_user_status_idx",
+      "tablename": "sessions",
+      "schemaname": "public",
+      "tablespace": null
+    },
+    {
+      "indexdef": "CREATE UNIQUE INDEX tutoring_summaries_pkey ON public.tutoring_summaries USING btree (id)",
+      "indexname": "tutoring_summaries_pkey",
+      "tablename": "tutoring_summaries",
+      "schemaname": "public",
+      "tablespace": null
+    },
+    {
+      "indexdef": "CREATE INDEX tutoring_summaries_user_created_idx ON public.tutoring_summaries USING btree (user_id, created_at DESC)",
+      "indexname": "tutoring_summaries_user_created_idx",
+      "tablename": "tutoring_summaries",
+      "schemaname": "public",
+      "tablespace": null
+    }
+  ],
+  "policies": [
+    {
+      "cmd": "SELECT",
+      "qual": "(EXISTS ( SELECT 1\n   FROM assignments a\n  WHERE ((a.id = assignment_problems.assignment_id) AND (a.user_id = ( SELECT auth.uid() AS uid)))))",
+      "roles": [
+        "authenticated"
+      ],
+      "tablename": "assignment_problems",
+      "permissive": "PERMISSIVE",
+      "policyname": "own_read",
+      "schemaname": "public",
+      "with_check": null
+    },
+    {
+      "cmd": "SELECT",
+      "qual": "(( SELECT auth.uid() AS uid) = user_id)",
+      "roles": [
+        "authenticated"
+      ],
+      "tablename": "assignments",
+      "permissive": "PERMISSIVE",
+      "policyname": "own_read",
+      "schemaname": "public",
+      "with_check": null
+    },
+    {
+      "cmd": "SELECT",
+      "qual": "(( SELECT auth.uid() AS uid) = user_id)",
+      "roles": [
+        "authenticated"
+      ],
+      "tablename": "conversation_messages",
+      "permissive": "PERMISSIVE",
+      "policyname": "own_read",
+      "schemaname": "public",
+      "with_check": null
+    },
+    {
+      "cmd": "SELECT",
+      "qual": "(( SELECT auth.uid() AS uid) = user_id)",
+      "roles": [
+        "authenticated"
+      ],
+      "tablename": "learning_memories",
+      "permissive": "PERMISSIVE",
+      "policyname": "own_read",
+      "schemaname": "public",
+      "with_check": null
+    },
+    {
+      "cmd": "SELECT",
+      "qual": "(( SELECT auth.uid() AS uid) = user_id)",
+      "roles": [
+        "authenticated"
+      ],
+      "tablename": "learning_profiles",
+      "permissive": "PERMISSIVE",
+      "policyname": "own_read",
+      "schemaname": "public",
+      "with_check": null
+    },
+    {
+      "cmd": "SELECT",
+      "qual": "(( SELECT auth.uid() AS uid) = user_id)",
+      "roles": [
+        "authenticated"
+      ],
+      "tablename": "learning_sessions",
+      "permissive": "PERMISSIVE",
+      "policyname": "own_read",
+      "schemaname": "public",
+      "with_check": null
+    },
+    {
+      "cmd": "SELECT",
+      "qual": "(( SELECT auth.uid() AS uid) = user_id)",
+      "roles": [
+        "authenticated"
+      ],
+      "tablename": "learning_signals",
+      "permissive": "PERMISSIVE",
+      "policyname": "own_read",
+      "schemaname": "public",
+      "with_check": null
+    },
+    {
+      "cmd": "SELECT",
+      "qual": "(( SELECT auth.uid() AS uid) = user_id)",
+      "roles": [
+        "authenticated"
+      ],
+      "tablename": "practice_attempts",
+      "permissive": "PERMISSIVE",
+      "policyname": "own_read",
+      "schemaname": "public",
+      "with_check": null
+    },
+    {
+      "cmd": "SELECT",
+      "qual": "(EXISTS ( SELECT 1\n   FROM practice_sets p\n  WHERE ((p.id = practice_questions.practice_set_id) AND (p.user_id = ( SELECT auth.uid() AS uid)))))",
+      "roles": [
+        "authenticated"
+      ],
+      "tablename": "practice_questions",
+      "permissive": "PERMISSIVE",
+      "policyname": "own_read",
+      "schemaname": "public",
+      "with_check": null
+    },
+    {
+      "cmd": "SELECT",
+      "qual": "(( SELECT auth.uid() AS uid) = user_id)",
+      "roles": [
+        "authenticated"
+      ],
+      "tablename": "practice_sets",
+      "permissive": "PERMISSIVE",
+      "policyname": "own_read",
+      "schemaname": "public",
+      "with_check": null
+    },
+    {
+      "cmd": "SELECT",
+      "qual": "(( SELECT auth.uid() AS uid) = user_id)",
+      "roles": [
+        "authenticated"
+      ],
+      "tablename": "problem_attempts",
+      "permissive": "PERMISSIVE",
+      "policyname": "own_read",
+      "schemaname": "public",
+      "with_check": null
+    },
+    {
+      "cmd": "SELECT",
+      "qual": "(( SELECT auth.uid() AS uid) = user_id)",
+      "roles": [
+        "authenticated"
+      ],
+      "tablename": "problem_help_messages",
+      "permissive": "PERMISSIVE",
+      "policyname": "own_read",
+      "schemaname": "public",
+      "with_check": null
+    },
+    {
+      "cmd": "SELECT",
+      "qual": "(( SELECT auth.uid() AS uid) = id)",
+      "roles": [
+        "authenticated"
+      ],
+      "tablename": "profiles",
+      "permissive": "PERMISSIVE",
+      "policyname": "own_read",
+      "schemaname": "public",
+      "with_check": null
+    },
+    {
+      "cmd": "SELECT",
+      "qual": "(( SELECT auth.uid() AS uid) = user_id)",
+      "roles": [
+        "authenticated"
+      ],
+      "tablename": "sessions",
+      "permissive": "PERMISSIVE",
+      "policyname": "own_read",
+      "schemaname": "public",
+      "with_check": null
+    },
+    {
+      "cmd": "SELECT",
+      "qual": "(( SELECT auth.uid() AS uid) = user_id)",
+      "roles": [
+        "authenticated"
+      ],
+      "tablename": "tutoring_summaries",
+      "permissive": "PERMISSIVE",
+      "policyname": "own_read",
+      "schemaname": "public",
+      "with_check": null
+    }
+  ],
+  "triggers": [
+    {
+      "table": "users",
+      "schema": "auth",
+      "definition": "CREATE TRIGGER on_auth_user_created AFTER INSERT ON auth.users FOR EACH ROW EXECUTE FUNCTION stepwise_private.handle_new_user()"
+    },
+    {
+      "table": "assignment_problems",
+      "schema": "public",
+      "definition": "CREATE TRIGGER sync_assignment_problem BEFORE INSERT OR UPDATE ON public.assignment_problems FOR EACH ROW EXECUTE FUNCTION stepwise_private.sync_assignment_problem()"
+    },
+    {
+      "table": "assignments",
+      "schema": "public",
+      "definition": "CREATE TRIGGER prevent_owner_change BEFORE UPDATE OF user_id ON public.assignments FOR EACH ROW EXECUTE FUNCTION stepwise_private.prevent_owner_change()"
+    },
+    {
+      "table": "learning_sessions",
+      "schema": "public",
+      "definition": "CREATE TRIGGER prevent_owner_change BEFORE UPDATE OF user_id ON public.learning_sessions FOR EACH ROW EXECUTE FUNCTION stepwise_private.prevent_owner_change()"
+    },
+    {
+      "table": "practice_attempts",
+      "schema": "public",
+      "definition": "CREATE TRIGGER enforce_practice_owner BEFORE INSERT OR UPDATE OF practice_question_id, user_id ON public.practice_attempts FOR EACH ROW EXECUTE FUNCTION stepwise_private.check_practice_owner()"
+    },
+    {
+      "table": "practice_questions",
+      "schema": "public",
+      "definition": "CREATE TRIGGER prevent_owner_change BEFORE UPDATE OF user_id ON public.practice_questions FOR EACH ROW EXECUTE FUNCTION stepwise_private.prevent_owner_change()"
+    },
+    {
+      "table": "practice_questions",
+      "schema": "public",
+      "definition": "CREATE TRIGGER set_practice_question_owner BEFORE INSERT ON public.practice_questions FOR EACH ROW EXECUTE FUNCTION stepwise_private.set_practice_question_owner()"
+    },
+    {
+      "table": "practice_sets",
+      "schema": "public",
+      "definition": "CREATE TRIGGER prevent_owner_change BEFORE UPDATE OF user_id ON public.practice_sets FOR EACH ROW EXECUTE FUNCTION stepwise_private.prevent_owner_change()"
+    },
+    {
+      "table": "problem_attempts",
+      "schema": "public",
+      "definition": "CREATE TRIGGER enforce_problem_owner BEFORE INSERT OR UPDATE OF problem_id, user_id ON public.problem_attempts FOR EACH ROW EXECUTE FUNCTION stepwise_private.check_problem_owner()"
+    },
+    {
+      "table": "problem_help_messages",
+      "schema": "public",
+      "definition": "CREATE TRIGGER enforce_problem_owner BEFORE INSERT OR UPDATE OF problem_id, user_id ON public.problem_help_messages FOR EACH ROW EXECUTE FUNCTION stepwise_private.check_problem_owner()"
+    },
+    {
+      "table": "sessions",
+      "schema": "public",
+      "definition": "CREATE TRIGGER prevent_owner_change BEFORE UPDATE OF user_id ON public.sessions FOR EACH ROW EXECUTE FUNCTION stepwise_private.prevent_owner_change()"
+    }
+  ],
+  "functions": [
+    {
+      "acl": [
+        "postgres=X/postgres"
+      ],
+      "name": "check_practice_owner",
+      "schema": "stepwise_private",
+      "definition": "CREATE OR REPLACE FUNCTION stepwise_private.check_practice_owner()\n RETURNS trigger\n LANGUAGE plpgsql\n SET search_path TO ''\nAS $function$ begin if not exists(select 1 from public.practice_questions q join public.practice_sets s on s.id=q.practice_set_id where q.id=new.practice_question_id and s.user_id=new.user_id) then raise exception 'Practice ownership mismatch' using errcode='23514'; end if; return new; end $function$\n"
+    },
+    {
+      "acl": [
+        "postgres=X/postgres"
+      ],
+      "name": "check_problem_owner",
+      "schema": "stepwise_private",
+      "definition": "CREATE OR REPLACE FUNCTION stepwise_private.check_problem_owner()\n RETURNS trigger\n LANGUAGE plpgsql\n SET search_path TO ''\nAS $function$ begin if not exists(select 1 from public.assignment_problems p join public.assignments a on a.id=p.assignment_id where p.id=new.problem_id and a.user_id=new.user_id) then raise exception 'Problem ownership mismatch' using errcode='23514'; end if; return new; end $function$\n"
+    },
+    {
+      "acl": [
+        "postgres=X/postgres"
+      ],
+      "name": "handle_new_user",
+      "schema": "stepwise_private",
+      "definition": "CREATE OR REPLACE FUNCTION stepwise_private.handle_new_user()\n RETURNS trigger\n LANGUAGE plpgsql\n SECURITY DEFINER\n SET search_path TO ''\nAS $function$ begin insert into public.profiles(id,email) values(new.id,new.email); return new; end $function$\n"
+    },
+    {
+      "acl": [
+        "postgres=X/postgres"
+      ],
+      "name": "prevent_owner_change",
+      "schema": "stepwise_private",
+      "definition": "CREATE OR REPLACE FUNCTION stepwise_private.prevent_owner_change()\n RETURNS trigger\n LANGUAGE plpgsql\n SET search_path TO ''\nAS $function$ begin\nif new.user_id is distinct from old.user_id then raise exception 'Owner is immutable' using errcode='23514'; end if; return new; end $function$\n"
+    },
+    {
+      "acl": [
+        "postgres=X/postgres"
+      ],
+      "name": "set_practice_question_owner",
+      "schema": "stepwise_private",
+      "definition": "CREATE OR REPLACE FUNCTION stepwise_private.set_practice_question_owner()\n RETURNS trigger\n LANGUAGE plpgsql\n SET search_path TO ''\nAS $function$ begin\nif new.user_id is null then select user_id into new.user_id from public.practice_sets where id=new.practice_set_id; end if;\nreturn new; end $function$\n"
+    },
+    {
+      "acl": [
+        "postgres=X/postgres"
+      ],
+      "name": "sync_assignment_problem",
+      "schema": "stepwise_private",
+      "definition": "CREATE OR REPLACE FUNCTION stepwise_private.sync_assignment_problem()\n RETURNS trigger\n LANGUAGE plpgsql\n SET search_path TO ''\nAS $function$\nbegin\n if tg_op='UPDATE' then\n  if new.assignment_id is distinct from old.assignment_id or new.user_id is distinct from old.user_id then raise exception 'Assignment ownership is immutable' using errcode='23514'; end if;\n  if new.question is distinct from old.question and new.problem_text is not distinct from old.problem_text then new.problem_text:=new.question;\n  elsif new.problem_text is distinct from old.problem_text and new.question is not distinct from old.question then new.question:=new.problem_text; end if;\n  new.updated_at:=now();\n else\n  perform 1 from public.assignments where id=new.assignment_id and user_id=new.user_id for update;\n  if not found then raise exception 'Assignment owner mismatch' using errcode='23503'; end if;\n  new.question:=coalesce(new.question,new.problem_text);\n  new.problem_text:=coalesce(new.problem_text,new.question);\n  if new.problem_order is null then select coalesce(max(problem_order),0)+1 into new.problem_order from public.assignment_problems where assignment_id=new.assignment_id; end if;\n end if;\n return new;\nend $function$\n"
+    }
+  ],
+  "constraints": [
+    {
+      "name": "assignment_problems_assignment_id_fkey",
+      "table": "assignment_problems",
+      "definition": "FOREIGN KEY (assignment_id) REFERENCES assignments(id) ON DELETE CASCADE"
+    },
+    {
+      "name": "assignment_problems_assignment_id_problem_order_key",
+      "table": "assignment_problems",
+      "definition": "UNIQUE (assignment_id, problem_order)"
+    },
+    {
+      "name": "assignment_problems_difficulty_check",
+      "table": "assignment_problems",
+      "definition": "CHECK (((difficulty >= 1) AND (difficulty <= 5)))"
+    },
+    {
+      "name": "assignment_problems_id_user_key",
+      "table": "assignment_problems",
+      "definition": "UNIQUE (id, user_id)"
+    },
+    {
+      "name": "assignment_problems_nonblank",
+      "table": "assignment_problems",
+      "definition": "CHECK ((btrim(question) <> ''::text))"
+    },
+    {
+      "name": "assignment_problems_owner_fk",
+      "table": "assignment_problems",
+      "definition": "FOREIGN KEY (assignment_id, user_id) REFERENCES assignments(id, user_id) ON DELETE CASCADE"
+    },
+    {
+      "name": "assignment_problems_pkey",
+      "table": "assignment_problems",
+      "definition": "PRIMARY KEY (id)"
+    },
+    {
+      "name": "assignment_problems_question_sync",
+      "table": "assignment_problems",
+      "definition": "CHECK ((question = problem_text))"
+    },
+    {
+      "name": "assignment_problems_user_id_fkey",
+      "table": "assignment_problems",
+      "definition": "FOREIGN KEY (user_id) REFERENCES auth.users(id) ON DELETE CASCADE"
+    },
+    {
+      "name": "assignments_id_user_id_key",
+      "table": "assignments",
+      "definition": "UNIQUE (id, user_id)"
+    },
+    {
+      "name": "assignments_pkey",
+      "table": "assignments",
+      "definition": "PRIMARY KEY (id)"
+    },
+    {
+      "name": "assignments_user_id_fkey",
+      "table": "assignments",
+      "definition": "FOREIGN KEY (user_id) REFERENCES auth.users(id) ON DELETE CASCADE"
+    },
+    {
+      "name": "conversation_messages_pkey",
+      "table": "conversation_messages",
+      "definition": "PRIMARY KEY (id)"
+    },
+    {
+      "name": "conversation_messages_role_check",
+      "table": "conversation_messages",
+      "definition": "CHECK ((role = ANY (ARRAY['user'::text, 'assistant'::text])))"
+    },
+    {
+      "name": "conversation_messages_session_id_fkey",
+      "table": "conversation_messages",
+      "definition": "FOREIGN KEY (session_id) REFERENCES learning_sessions(id) ON DELETE CASCADE"
+    },
+    {
+      "name": "conversation_messages_session_id_user_id_fkey",
+      "table": "conversation_messages",
+      "definition": "FOREIGN KEY (session_id, user_id) REFERENCES learning_sessions(id, user_id) ON DELETE CASCADE"
+    },
+    {
+      "name": "conversation_messages_user_id_fkey",
+      "table": "conversation_messages",
+      "definition": "FOREIGN KEY (user_id) REFERENCES auth.users(id) ON DELETE CASCADE"
+    },
+    {
+      "name": "feedback_events_pkey",
+      "table": "feedback_events",
+      "definition": "PRIMARY KEY (id)"
+    },
+    {
+      "name": "feedback_events_user_id_fkey",
+      "table": "feedback_events",
+      "definition": "FOREIGN KEY (user_id) REFERENCES auth.users(id) ON DELETE SET NULL"
+    },
+    {
+      "name": "learning_memories_pkey",
+      "table": "learning_memories",
+      "definition": "PRIMARY KEY (id)"
+    },
+    {
+      "name": "learning_memories_session_id_fkey",
+      "table": "learning_memories",
+      "definition": "FOREIGN KEY (session_id) REFERENCES sessions(id) ON DELETE SET NULL"
+    },
+    {
+      "name": "learning_memories_session_id_user_id_fkey",
+      "table": "learning_memories",
+      "definition": "FOREIGN KEY (session_id, user_id) REFERENCES sessions(id, user_id) ON DELETE SET NULL (session_id)"
+    },
+    {
+      "name": "learning_memories_user_id_fkey",
+      "table": "learning_memories",
+      "definition": "FOREIGN KEY (user_id) REFERENCES auth.users(id) ON DELETE CASCADE"
+    },
+    {
+      "name": "learning_profiles_pkey",
+      "table": "learning_profiles",
+      "definition": "PRIMARY KEY (user_id)"
+    },
+    {
+      "name": "learning_profiles_user_id_fkey",
+      "table": "learning_profiles",
+      "definition": "FOREIGN KEY (user_id) REFERENCES auth.users(id) ON DELETE CASCADE"
+    },
+    {
+      "name": "learning_sessions_id_user_id_key",
+      "table": "learning_sessions",
+      "definition": "UNIQUE (id, user_id)"
+    },
+    {
+      "name": "learning_sessions_pkey",
+      "table": "learning_sessions",
+      "definition": "PRIMARY KEY (id)"
+    },
+    {
+      "name": "learning_sessions_user_id_fkey",
+      "table": "learning_sessions",
+      "definition": "FOREIGN KEY (user_id) REFERENCES auth.users(id) ON DELETE CASCADE"
+    },
+    {
+      "name": "learning_signals_pkey",
+      "table": "learning_signals",
+      "definition": "PRIMARY KEY (id)"
+    },
+    {
+      "name": "learning_signals_session_id_fkey",
+      "table": "learning_signals",
+      "definition": "FOREIGN KEY (session_id) REFERENCES learning_sessions(id) ON DELETE SET NULL"
+    },
+    {
+      "name": "learning_signals_session_id_user_id_fkey",
+      "table": "learning_signals",
+      "definition": "FOREIGN KEY (session_id, user_id) REFERENCES learning_sessions(id, user_id) ON DELETE SET NULL (session_id)"
+    },
+    {
+      "name": "learning_signals_user_id_fkey",
+      "table": "learning_signals",
+      "definition": "FOREIGN KEY (user_id) REFERENCES auth.users(id) ON DELETE CASCADE"
+    },
+    {
+      "name": "practice_attempts_owner_fk",
+      "table": "practice_attempts",
+      "definition": "FOREIGN KEY (practice_question_id, user_id) REFERENCES practice_questions(id, user_id) ON DELETE CASCADE"
+    },
+    {
+      "name": "practice_attempts_pkey",
+      "table": "practice_attempts",
+      "definition": "PRIMARY KEY (id)"
+    },
+    {
+      "name": "practice_attempts_practice_question_id_fkey",
+      "table": "practice_attempts",
+      "definition": "FOREIGN KEY (practice_question_id) REFERENCES practice_questions(id) ON DELETE CASCADE"
+    },
+    {
+      "name": "practice_attempts_user_id_fkey",
+      "table": "practice_attempts",
+      "definition": "FOREIGN KEY (user_id) REFERENCES auth.users(id) ON DELETE CASCADE"
+    },
+    {
+      "name": "practice_questions_id_user_key",
+      "table": "practice_questions",
+      "definition": "UNIQUE (id, user_id)"
+    },
+    {
+      "name": "practice_questions_pkey",
+      "table": "practice_questions",
+      "definition": "PRIMARY KEY (id)"
+    },
+    {
+      "name": "practice_questions_practice_set_id_fkey",
+      "table": "practice_questions",
+      "definition": "FOREIGN KEY (practice_set_id) REFERENCES practice_sets(id) ON DELETE CASCADE"
+    },
+    {
+      "name": "practice_questions_practice_set_id_question_order_key",
+      "table": "practice_questions",
+      "definition": "UNIQUE (practice_set_id, question_order)"
+    },
+    {
+      "name": "practice_questions_set_owner_fk",
+      "table": "practice_questions",
+      "definition": "FOREIGN KEY (practice_set_id, user_id) REFERENCES practice_sets(id, user_id) ON DELETE CASCADE"
+    },
+    {
+      "name": "practice_sets_difficulty_check",
+      "table": "practice_sets",
+      "definition": "CHECK (((difficulty >= 1) AND (difficulty <= 5)))"
+    },
+    {
+      "name": "practice_sets_id_user_key",
+      "table": "practice_sets",
+      "definition": "UNIQUE (id, user_id)"
+    },
+    {
+      "name": "practice_sets_num_questions_check",
+      "table": "practice_sets",
+      "definition": "CHECK (((num_questions >= 1) AND (num_questions <= 50)))"
+    },
+    {
+      "name": "practice_sets_pkey",
+      "table": "practice_sets",
+      "definition": "PRIMARY KEY (id)"
+    },
+    {
+      "name": "practice_sets_source_owner_fk",
+      "table": "practice_sets",
+      "definition": "FOREIGN KEY (source_problem_id, user_id) REFERENCES assignment_problems(id, user_id) ON DELETE SET NULL (source_problem_id)"
+    },
+    {
+      "name": "practice_sets_source_problem_id_fkey",
+      "table": "practice_sets",
+      "definition": "FOREIGN KEY (source_problem_id) REFERENCES assignment_problems(id) ON DELETE SET NULL"
+    },
+    {
+      "name": "practice_sets_user_id_fkey",
+      "table": "practice_sets",
+      "definition": "FOREIGN KEY (user_id) REFERENCES auth.users(id) ON DELETE CASCADE"
+    },
+    {
+      "name": "problem_attempts_owner_fk",
+      "table": "problem_attempts",
+      "definition": "FOREIGN KEY (problem_id, user_id) REFERENCES assignment_problems(id, user_id) ON DELETE CASCADE"
+    },
+    {
+      "name": "problem_attempts_pkey",
+      "table": "problem_attempts",
+      "definition": "PRIMARY KEY (id)"
+    },
+    {
+      "name": "problem_attempts_problem_id_fkey",
+      "table": "problem_attempts",
+      "definition": "FOREIGN KEY (problem_id) REFERENCES assignment_problems(id) ON DELETE CASCADE"
+    },
+    {
+      "name": "problem_attempts_user_id_fkey",
+      "table": "problem_attempts",
+      "definition": "FOREIGN KEY (user_id) REFERENCES auth.users(id) ON DELETE CASCADE"
+    },
+    {
+      "name": "problem_help_messages_owner_fk",
+      "table": "problem_help_messages",
+      "definition": "FOREIGN KEY (problem_id, user_id) REFERENCES assignment_problems(id, user_id) ON DELETE CASCADE"
+    },
+    {
+      "name": "problem_help_messages_pkey",
+      "table": "problem_help_messages",
+      "definition": "PRIMARY KEY (id)"
+    },
+    {
+      "name": "problem_help_messages_problem_id_fkey",
+      "table": "problem_help_messages",
+      "definition": "FOREIGN KEY (problem_id) REFERENCES assignment_problems(id) ON DELETE CASCADE"
+    },
+    {
+      "name": "problem_help_messages_role_check",
+      "table": "problem_help_messages",
+      "definition": "CHECK ((role = ANY (ARRAY['user'::text, 'assistant'::text])))"
+    },
+    {
+      "name": "problem_help_messages_user_id_fkey",
+      "table": "problem_help_messages",
+      "definition": "FOREIGN KEY (user_id) REFERENCES auth.users(id) ON DELETE CASCADE"
+    },
+    {
+      "name": "profiles_check",
+      "table": "profiles",
+      "definition": "CHECK (((assignments_created_count >= 0) AND (practice_sets_created_count >= 0) AND (help_messages_used_count >= 0)))"
+    },
+    {
+      "name": "profiles_id_fkey",
+      "table": "profiles",
+      "definition": "FOREIGN KEY (id) REFERENCES auth.users(id) ON DELETE CASCADE"
+    },
+    {
+      "name": "profiles_pkey",
+      "table": "profiles",
+      "definition": "PRIMARY KEY (id)"
+    },
+    {
+      "name": "sessions_id_user_id_key",
+      "table": "sessions",
+      "definition": "UNIQUE (id, user_id)"
+    },
+    {
+      "name": "sessions_pkey",
+      "table": "sessions",
+      "definition": "PRIMARY KEY (id)"
+    },
+    {
+      "name": "sessions_user_id_fkey",
+      "table": "sessions",
+      "definition": "FOREIGN KEY (user_id) REFERENCES auth.users(id) ON DELETE CASCADE"
+    },
+    {
+      "name": "tutoring_summaries_pkey",
+      "table": "tutoring_summaries",
+      "definition": "PRIMARY KEY (id)"
+    },
+    {
+      "name": "tutoring_summaries_session_id_fkey",
+      "table": "tutoring_summaries",
+      "definition": "FOREIGN KEY (session_id) REFERENCES learning_sessions(id) ON DELETE SET NULL"
+    },
+    {
+      "name": "tutoring_summaries_session_id_user_id_fkey",
+      "table": "tutoring_summaries",
+      "definition": "FOREIGN KEY (session_id, user_id) REFERENCES learning_sessions(id, user_id) ON DELETE SET NULL (session_id)"
+    },
+    {
+      "name": "tutoring_summaries_user_id_fkey",
+      "table": "tutoring_summaries",
+      "definition": "FOREIGN KEY (user_id) REFERENCES auth.users(id) ON DELETE CASCADE"
+    }
+  ]
+}
