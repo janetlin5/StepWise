@@ -34,6 +34,7 @@ jobs:
         run: |
           psql -X -v ON_ERROR_STOP=1 -f supabase/tests/auth_fixture.sql
           psql -X -v ON_ERROR_STOP=1 -f supabase/tests/reconstruct_current.sql
+          psql -X -v ON_ERROR_STOP=1 -f supabase/migrations/20261225191649_stepwise_1b1_secure_usage_foundation.sql
       - name: Replay historical migrations and compare schemas
         run: |
           createdb stepwise_replay
@@ -43,13 +44,16 @@ jobs:
             psql -X -v ON_ERROR_STOP=1 -d stepwise_replay -f "$migration"
           done
           for db in stepwise_test stepwise_replay; do
-            pg_dump --schema-only --no-owner --schema=public --schema=stepwise_private --schema=auth "$db" | sed '/^\\restrict /d; /^\\unrestrict /d' > "$db.sql"
+            pg_dump --schema-only --no-owner --schema=public --schema=stepwise_private --schema=stepwise_usage --schema=auth "$db" | sed '/^\\restrict /d; /^\\unrestrict /d' > "$db.sql"
           done
           diff -u stepwise_test.sql stepwise_replay.sql
           psql -X -v ON_ERROR_STOP=1 -d stepwise_replay -f supabase/tests/ownership_regression.sql
           PGDATABASE=stepwise_replay bash supabase/tests/concurrency.sh
+          psql -X -v ON_ERROR_STOP=1 -d stepwise_replay -f supabase/tests/usage_foundation_regression.sql
       - name: Ownership regression
         run: psql -X -v ON_ERROR_STOP=1 -f supabase/tests/ownership_regression.sql
+      - name: Usage foundation regression
+        run: psql -X -v ON_ERROR_STOP=1 -f supabase/tests/usage_foundation_regression.sql
       - name: Concurrent transactions
         run: bash supabase/tests/concurrency.sh
   application-regression:
