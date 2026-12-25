@@ -10,14 +10,15 @@ function visit(node) {
 }
 visit(source);
 function harness(getSession) {
-  let status, interactions, callback, timeout;
+  let status, interactions, callback, timeout, profileResets=0;
   const noop = () => {};
   const dependencies = {
     setAccessStatus: v => { status = v; },
     window: { setTimeout: fn => { timeout = fn; return 1; }, clearTimeout: noop, sessionStorage: {} },
     transcriptAuthRef: { current: undefined },
     setServerLimitReached: noop, setServerLimitMessage: noop, setIsLoggedIn: noop,
-    setCurrentUserId: noop, setProfileSyncReady: noop, setAnonymousStorageReady: noop,
+    setCurrentUserId: noop, setAnonymousStorageReady: noop,
+    setLearningProfile: () => { profileResets++; }, createDefaultLearningProfile: () => ({}),
     clearAnonymousTranscript: noop, loadRemoteLearningProfile: async () => {},
     getSessionIdFromUrl: () => null, loadConversation: noop,
     readAnonymousTranscript: () => null, startNewConversation: noop,
@@ -26,7 +27,7 @@ function harness(getSession) {
   };
   const js = ts.transpileModule(`const effect = ${effect.getText(source)};`, { compilerOptions: { target: ts.ScriptTarget.ES2022 } }).outputText;
   const cleanup = new Function(...Object.keys(dependencies), `${js}; return effect();`)(...Object.values(dependencies));
-  return { status: () => status, interactions: () => interactions, event: session => callback('INITIAL_SESSION', session), timeout: () => timeout(), cleanup };
+  return { status: () => status, interactions: () => interactions, profileResets: () => profileResets, event: session => callback('INITIAL_SESSION', session), timeout: () => timeout(), cleanup };
 }
 const settle = () => new Promise(resolve => setImmediate(resolve));
 test('anonymous readiness uses restored cookie usage instead of a fresh allowance', async () => {
@@ -76,4 +77,17 @@ test('shared action guard blocks all callers while access is unresolved', () => 
   assert.equal(guard(true, false, true), false);
   assert.equal(guard(true, false, false), true);
   assert.equal(guard(true, true, true), true);
+});
+
+test('account transitions reset local profile but repeat auth events do not', () => {
+ const h=harness(()=>new Promise(()=>{}));
+ h.event({user:{id:'a'},access_token:'fixture'});
+ assert.equal(h.profileResets(),1);
+ h.event({user:{id:'a'},access_token:'fixture'});
+ assert.equal(h.profileResets(),1);
+ h.event({user:{id:'b'},access_token:'fixture'});
+ assert.equal(h.profileResets(),2);
+ h.event(null);
+ assert.equal(h.profileResets(),3);
+ h.cleanup();
 });
