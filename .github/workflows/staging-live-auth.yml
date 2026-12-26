@@ -29,3 +29,5 @@ jobs:
           STEPWISE_TEST_A_PASSWORD: ${{ secrets.STEPWISE_TEST_A_PASSWORD }}
           STEPWISE_TEST_B_PASSWORD: ${{ secrets.STEPWISE_TEST_B_PASSWORD }}
         run: node supabase/tests/staging_live_auth.mjs
+
+# Explicit staging test activation: 2026-12-26, disposable accounts only.
