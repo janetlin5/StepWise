@@ -40,3 +40,7 @@ Framework/security upgrades must be staged independently; pin the reviewed Next.
 - Owner-only `recover_next_ai_request()` handles at most one eligible request per transaction, never dispatches a provider call, and skips incomplete evidence and active leases. Scheduled invocation is deliberately NOT configured. Before enabling scheduling, review operational event retention, alerting, and batch/lock latency with representative traffic.
 - Owner-only `adjust_ai_receipt` applies an idempotent, evidence-linked adjustment to the original month and guest budget when applicable. It does not change original measured receipt, quotas, or reservation. Rows follow existing receipt/account retention and cascade rules; audit records are append-only through the supported operator interface, not immutable against a database owner. Privileged operator access remains part of the trust boundary.
 - Before launch: verify actual provider invoice/correlation data with a separately approved capped pilot, review pricing completeness and model IDs, confirm health, and obtain explicit approval to enable budget/gates. No production migration, merge, paid traffic or new infrastructure during this phase.
+
+## Phase 1B.5 operational assurance
+
+Use [the owner-only operations runbook](OPERATIONS_RUNBOOK.md) for financial snapshots, reconciliation, stop procedures and release criteria. No public monitoring API or scheduled jobs; configure alert delivery and operator accountability only after approval. The 80% warning is an initial threshold, not authorization to increase the budget.
