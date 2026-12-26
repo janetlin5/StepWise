@@ -73,6 +73,7 @@ jobs:
           done
           diff -u stepwise_hardened.sql stepwise_hardened_replay.sql
           PGDATABASE=stepwise_hardened bash supabase/tests/backup_restore_drill.sh
+          PGDATABASE=stepwise_hardened bash supabase/tests/performance_scale_regression.sh
           PGDATABASE=stepwise_hardened bash supabase/tests/ai_fenced_pricing_concurrency.sh
           PGDATABASE=stepwise_hardened_replay bash supabase/tests/ai_fenced_pricing_concurrency.sh
           PGDATABASE=stepwise_hardened bash supabase/tests/ai_emergency_stop_concurrency.sh
