@@ -62,3 +62,16 @@ corr=$(sql "select r.id from stepwise_usage.ai_call_receipts r join stepwise_usa
 [[ $(dispatch "$u" "$next" ai_message "$nx") == authorized ]]
 [[ $(sql "select count(*) from stepwise_usage.usage_events where user_id='$u' and status in ('processing','uncertain')") == 2 ]]
 echo 'PASS: two-account dispatch slot contention, no denied receipt, unused release, subsequent call, legacy uncertain hold, evidence-backed slot reuse'
+
+# Prior UTC month pending legacy claim must consume capacity in a new month.
+w=$(sql 'select gen_random_uuid()'); oldk=$(sql 'select gen_random_uuid()')
+prior="($m - interval '1 month')::date"
+sql "insert into auth.users(id,email) values('$w','cap-month@example.invalid'); insert into stepwise_usage.budget_windows(month_start,limit_microusd,reserved_microusd) values($prior,10000,500); insert into stepwise_usage.usage_counters(user_id,event_type,window_kind,window_start,reserved_count) values('$w','ai_message','day',$prior,1); insert into stepwise_usage.usage_events(user_id,event_type,request_id,request_fingerprint,policy_version,plan,window_kind,window_start,budget_month,status,estimated_microusd,created_at,started_at,provider,model) values('$w','ai_message','$oldk',$f,1,'free','day',$prior,$prior,'processing',500,$prior::timestamp at time zone 'UTC',$prior::timestamp at time zone 'UTC','openai','mock');"
+wk1=$(sql 'select gen_random_uuid()'); we1=$(sql 'select gen_random_uuid()')
+wk2=$(sql 'select gen_random_uuid()'); we2=$(sql 'select gen_random_uuid()')
+[[ $(reserve "$w" "$wk1" upload_analysis) == reserved ]]
+[[ $(reserve "$w" "$wk2" practice_generation) == reserved ]]
+[[ $(dispatch "$w" "$wk1" upload_analysis "$we1") == authorized ]]
+[[ $(dispatch "$w" "$wk2" practice_generation "$we2") == concurrency_limited ]]
+[[ $(sql "select count(*) from stepwise_usage.usage_events where user_id='$w' and status in ('processing','uncertain')") == 2 ]]
+echo 'PASS: previous UTC month unresolved legacy dispatch still consumes account capacity'
