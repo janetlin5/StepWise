@@ -49,7 +49,8 @@ begin
  execute 'set local role authenticated';
  if public.stepwise_session_active() is distinct from true or not exists(select from public.assignments where id=a) or exists(select from public.assignments where id=b) then raise exception 'restored RLS/session boundary failed';end if;
  execute 'reset role';
- if public.stepwise_update_session_status(u,l,'completed')->>'decision' is distinct from 'updated' or (select status from public.learning_sessions where id=l)<>'completed' or (select completion_status from public.sessions where id=l)<>'completed' then raise exception 'restored atomic status RPC failed';end if;
+ if public.stepwise_update_session_status(u,l,'completed')->>'decision' is distinct from 'updated' then raise exception 'restored atomic status decision failed';end if;
+ if (select status from public.learning_sessions where id=l) is distinct from 'completed' or (select completion_status from public.sessions where id=l) is distinct from 'completed' then raise exception 'restored atomic status persistence failed';end if;
  delete from auth.sessions where id=s;
  execute 'set local role authenticated';
  if public.stepwise_session_active() is distinct from false or exists(select from public.assignments where id=a) then raise exception 'restored revocation failed';end if;
