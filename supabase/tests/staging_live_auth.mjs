@@ -1,0 +1,103 @@
+// Live staging only. No service-role key, no paid AI, no real student data.
+const REF = 'qupjydslpcwzxherpvbf';
+const ORIGIN = 'https://' + REF + '.supabase.co';
+const key = process.env.STEPWISE_STAGING_ANON_KEY;
+const accounts = [
+  { email: 'stepwise-1b6a-a@example.com', password: process.env.STEPWISE_TEST_A_PASSWORD, assignment: '1b6a0000-0000-4000-8000-000000000001', session: '1b6a0000-0000-4000-8000-000000000011' },
+  { email: 'stepwise-1b6a-b@example.com', password: process.env.STEPWISE_TEST_B_PASSWORD, assignment: '1b6a0000-0000-4000-8000-000000000002', session: '1b6a0000-0000-4000-8000-000000000012' },
+];
+class TestFailure extends Error {}
+const check = (condition, message) => { if (!condition) throw new TestFailure(message); };
+const claims = (jwt) => JSON.parse(Buffer.from(jwt.split('.')[1], 'base64url').toString('utf8'));
+check(key && accounts.every(a => a.password), 'Required staging environment secrets missing');
+check(accounts[0].password !== accounts[1].password, 'Test accounts must use different passwords');
+check(key.startsWith('sb_publishable_') || (key.split('.').length === 3 && claims(key).role === 'anon' && claims(key).ref === REF), 'Only a staging publishable/anon key is permitted');
+const tokens = new Map();
+let completed = 0;
+function pass(name) { completed++; console.log('PASS: ' + name); }
+async function request(path, {token, method='GET', body}={}) {
+  const url = new URL(path, ORIGIN);
+  check(url.origin === ORIGIN, 'Non-staging target refused');
+  const headers = {apikey:key, accept:'application/json'};
+  if (token) headers.authorization='Bearer '+token;
+  if (body !== undefined) headers['content-type']='application/json';
+  const response = await fetch(url, {method, headers, body:body === undefined ? undefined : JSON.stringify(body), redirect:'error',signal:AbortSignal.timeout(15000)});
+  const text = await response.text();
+  let json = null;
+  try { json = text ? JSON.parse(text) : null; } catch { /* never log raw response */ }
+  return {status:response.status, json};
+}
+async function signIn(account) {
+  const r = await request('/auth/v1/token?grant_type=password',{method:'POST',body:{email:account.email,password:account.password}});
+  check(r.status===200 && typeof r.json?.access_token==='string' && typeof r.json?.refresh_token==='string','Sign-in failed (HTTP '+r.status+')');
+  const c=claims(r.json.access_token);
+  check(r.json.user?.email===account.email && r.json.user?.id===c.sub && c.role==='authenticated' && c.iss===ORIGIN+'/auth/v1' && typeof c.session_id==='string' && c.exp>Math.floor(Date.now()/1000)+60,'Unexpected staging identity/session claims');
+  const session={access:r.json.access_token,refresh:r.json.refresh_token,user:c.sub,session:c.session_id,exp:c.exp};
+  tokens.set(account.email,session);
+  return session;
+}
+async function rpc(token) {
+  return request('/rest/v1/rpc/stepwise_session_active',{method:'POST',token,body:{}});
+}
+async function rows(table, column, ids, token) {
+  return request('/rest/v1/'+table+'?select=id,user_id&'+column+'=in.('+ids.join(',')+')',{token});
+}
+async function ownership(a, b) {
+  for (const [table, field] of [['assignments','assignment'],['learning_sessions','session']]) {
+    const r=await rows(table,'id',accounts.map(x=>x[field]),a.access);
+    check(r.status===200 && Array.isArray(r.json) && r.json.length===1 && r.json[0].id===accounts[0][field] && r.json[0].user_id===a.user,'Account A ownership failed: '+table);
+    const q=await rows(table,'id',accounts.map(x=>x[field]),b.access);
+    check(q.status===200 && Array.isArray(q.json) && q.json.length===1 && q.json[0].id===accounts[1][field] && q.json[0].user_id===b.user,'Account B ownership failed: '+table);
+    pass('Two-account positive and negative ownership: '+table);
+  }
+}
+async function revoke(session) {
+  return request('/auth/v1/logout?scope=local',{method:'POST',token:session.access});
+}
+async function run() {
+  const a=await signIn(accounts[0]), b=await signIn(accounts[1]);
+  check(a.user!==b.user && a.session!==b.session,'Expected independent accounts and sessions');
+  pass('Two real confirmed staging logins');
+  for(const s of [a,b]) {const r=await rpc(s.access);check(r.status===200 && r.json===true,'Live session not recognized');}
+  pass('Both real sessions accepted by PostgREST RPC');
+  await ownership(a,b);
+  const unauth=await rpc(undefined);
+  check([401,403,404].includes(unauth.status),'Anonymous RPC not rejected'); 
+  const parts=a.access.split('.');
+  const tampered=parts.slice(0,2).join('.')+'.'+(parts[2][0]==='A'?'B':'A')+parts[2].slice(1);
+  const forged=await rpc(tampered);
+  check([401,403].includes(forged.status),'Tampered JWT not rejected');
+  pass('Anonymous and tampered JWT denied');
+  const revoked=await revoke(a);
+  check([200,204].includes(revoked.status),'Real logout did not succeed: '+revoked.status);
+  check(a.exp>Math.floor(Date.now()/1000)+30,'JWT expired before replay; test inconclusive');
+  const replay=await rpc(a.access);
+  check((replay.status===200 && replay.json===false) || [401,403].includes(replay.status),'Revoked but unexpired token still authorized');
+  for (const [table,field] of [['assignments','assignment'],['learning_sessions','session']]) {
+    const r=await rows(table,'id',accounts.map(x=>x[field]),a.access);
+    check((r.status===200 && Array.isArray(r.json) && r.json.length===0) || [401,403].includes(r.status),'Revoked token could read '+table);
+  }
+  pass('Real sign-out blocks still-unexpired token on RPC and student reads');
+  const refresh=await request('/auth/v1/token?grant_type=refresh_token',{method:'POST',body:{refresh_token:a.refresh}});
+  check([400,401,403].includes(refresh.status),'Revoked refresh token not rejected');
+  pass('Revoked refresh token denied');
+  const still=await rpc(b.access);
+  check(still.status===200 && still.json===true,'Account B affected by A sign-out');
+  pass('Other account remains authenticated');
+  const fresh=await signIn(accounts[0]);
+  check(fresh.session!==a.session,'Relogin reused revoked session');
+  const freshRpc=await rpc(fresh.access);
+  check(freshRpc.status===200 && freshRpc.json===true,'New session not authorized');
+  const old=await rpc(a.access);
+  check((old.status===200 && old.json===false) || [401,403].includes(old.status),'Old session restored after relogin');
+  pass('Fresh login restores only new session');
+  await ownership(fresh,b);
+}
+let failed=false;
+try { await run(); }
+catch(e) { failed=true; console.error('FAIL: '+(e instanceof TestFailure ? e.message : 'Unexpected test error (details withheld)')); }
+finally {
+  for(const s of tokens.values()) { try {const r=await revoke(s);if (![200,204,401,403,404].includes(r.status)) {failed=true;console.error('FAIL: test-session cleanup');}} catch {failed=true; console.error('FAIL: test-session cleanup');} }
+}
+console.log('Checks passed: '+completed);
+process.exitCode=failed?1:0;
