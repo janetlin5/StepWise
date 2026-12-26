@@ -247,8 +247,9 @@ test('feedback page path and error classification reject identifiers and unrelat
 });
 
 test('body reader bounds empty-chunk fragmentation independent of bytes',async()=>{
- let n=0,cancelled=false;
- const body=new ReadableStream({pull(controller){if(n++<16385)controller.enqueue(new Uint8Array(0));else controller.close();},cancel(){cancelled=true;}});
+ let cancelled=false;
+ // Keep the malicious producer open so prefetch cannot naturally close it before cancellation.
+ const body=new ReadableStream({pull(controller){controller.enqueue(new Uint8Array(0));},cancel(){cancelled=true;}});
  await assert.rejects(api.readJsonObject(new Request('https://example.com/api',{method:'POST',body,duplex:'half'}),100,[],10000),{status:413});
  assert.equal(cancelled,true);
 });
