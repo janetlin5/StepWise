@@ -161,7 +161,7 @@ type PracticeQueueItem = {
 };
 
 const DEMO_LIMIT = 5;
-const anonymousDemoUsageCookie = "stepwise_demo_usage";
+const anonymousDemoUsageCookie = "stepwise_trial_usage";
 
 const focusAreas = ["Problem setup", "Step-by-step reasoning", "Accuracy check"];
 

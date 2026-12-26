@@ -14,7 +14,7 @@ type Rate = {
   responseModels: string[];
 };
 type Policy = {version: string; models: Record<string, Rate>};
-type Decision = {decision: string; status?: string};
+type Decision = {decision: string; status?: string; used?: number};
 type Rpc = (args: Record<string, unknown>) => Promise<Decision>;
 const unavailable = () => new AtomicUsageError("AI usage protection is unavailable. Please try again later.");
 const integer = (n: unknown, min: number, max: number): n is number =>
@@ -74,8 +74,8 @@ export async function prepareAtomicUsage(input: Prepare) {
   };
   return beginUsageScope({rpc,policy,maxCalls:input.maxCalls,maxOutputTokens:input.maxOutputTokens});
 }
-export async function beginUsageScope({rpc,policy,maxCalls,maxOutputTokens}:{
-  rpc:Rpc;policy:Policy;maxCalls:number;maxOutputTokens:number;
+export async function beginUsageScope({rpc,policy,maxCalls,maxOutputTokens,forcedModel}:{
+  rpc:Rpc;policy:Policy;maxCalls:number;maxOutputTokens:number;forcedModel?:string;
 }) {
   if (!integer(maxCalls,1,5) || !integer(maxOutputTokens,1,10000)) throw unavailable();
   // Reserve a conservative maximum for every permitted subcall, then settle
@@ -86,9 +86,11 @@ export async function beginUsageScope({rpc,policy,maxCalls,maxOutputTokens}:{
   const admitted=await rpc({p_action:"reserve",p_estimate:estimate});
   if (admitted.decision==="replay" || admitted.decision==="conflict") throw new AtomicUsageError("This request was already received. Check your conversation before submitting again.",409);
   if (admitted.decision==="quota_exceeded") throw new AtomicUsageError("You have reached your tutoring usage limit.",429);
+  if (admitted.decision==="network_limited") throw new AtomicUsageError("The demo is temporarily busy on this network. Please try later or sign in.",503);
   if (admitted.decision==="budget_exceeded") throw new AtomicUsageError("Tutoring is temporarily at capacity.",503);
   if (admitted.decision!=="reserved") throw unavailable();
 
+  let used=admitted.used;
   let claimed=false, claimAttempted=false, uncertain=false, inFlight=false, abandoned=false;
   let calls=0, inputTokens=0, outputTokens=0, actual=0;
   let finalizing: Promise<void>|undefined;
@@ -102,6 +104,7 @@ export async function beginUsageScope({rpc,policy,maxCalls,maxOutputTokens}:{
   };
   const call=async (create:(p:Record<string,unknown>,o?:unknown)=>Promise<unknown>, params:Record<string,unknown>,options?:unknown) => {
     if (finalizing || uncertain || abandoned || inFlight || calls>=maxCalls || actual>estimate) throw unavailable();
+    if(forcedModel) params={...params,model:forcedModel,max_completion_tokens:Math.min(typeof params.max_completion_tokens==="number"?params.max_completion_tokens:maxOutputTokens,maxOutputTokens)};
     const model=params.model;
     if (typeof model!=="string" || !Object.hasOwn(policy.models,model)) throw unavailable();
     const rate=policy.models[model];
@@ -158,6 +161,7 @@ export async function beginUsageScope({rpc,policy,maxCalls,maxOutputTokens}:{
       const action = !claimAttempted ? "release" : uncertain || inFlight || !claimed ? "uncertain" : "complete";
       const r=await rpc({p_action:action,...(action==="complete"?{p_actual:actual,p_input_tokens:inputTokens,p_output_tokens:outputTokens}:{})});
       if(!["completed","released","uncertain","replay"].includes(r.decision)) throw unavailable();
+      if(typeof r.used==="number") used=r.used;
       if(action==="uncertain") throw new AtomicUsageError("Provider usage could not be confirmed. The request is held for reconciliation.");
     })();
     return finalizing;
@@ -168,6 +172,6 @@ export async function beginUsageScope({rpc,policy,maxCalls,maxOutputTokens}:{
     resource.create=((p:Record<string,unknown>,o?:unknown)=>call(create,p,o)) as unknown as typeof resource.create;
     return client;
   }
-  return {call,finish,meter,estimate};
+  return {call,finish,meter,estimate,get used(){return used;}};
 }
 export type AtomicUsageScope=Awaited<ReturnType<typeof beginUsageScope>>;

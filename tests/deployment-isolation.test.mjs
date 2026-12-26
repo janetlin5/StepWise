@@ -78,7 +78,7 @@ test('preview paid AI denied even with key present; both paid routes stop before
           if (id === 'next/server') return require(id);
           if (id === '@/lib/deploymentIsolation') return g;
           if (id === '@/lib/apiSecurity') return security;
-          if (id === 'openai' || id === '@/lib/atomicUsage' || id === '@/lib/usageLimits' || id === '@/lib/sessionOwnership' || id === '@/lib/learningMemory') return new Proxy({}, {get:(_, key)=>key==='__esModule'?false:()=>{throw Error('unexpected network dependency');}});
+          if (id === 'openai' || id === '@/lib/anonymousUsage' || id === '@/lib/atomicUsage' || id === '@/lib/usageLimits' || id === '@/lib/sessionOwnership' || id === '@/lib/learningMemory') return new Proxy({}, {get:(_, key)=>key==='__esModule'?false:()=>{throw Error('unexpected network dependency');}});
           if (id.startsWith('@/')) return mod('src/'+id.slice(2)+'.ts');
           if (id.startsWith('./')) return mod(path.slice(0,path.lastIndexOf('/')+1)+id.slice(2)+'.ts');
           return require(id);
@@ -101,7 +101,7 @@ test('health check is preview-only and does not touch network on wrong configura
   let calls = 0;
   try {
     globalThis.fetch = async () => {calls++; return new Response('{}',{status:200});};
-    const client = {from(){calls++;return {select(){return {limit:async()=>({error:null})};}};},rpc:async(name,args)=>{calls++;assert.equal(name,'stepwise_transition_usage');assert.equal(args.p_action,'health_probe');return {error:{code:'22023'}};}};
+    const client = {from(){calls++;return {select(){return {limit:async()=>({error:null})};}};},rpc:async(name,args)=>{calls++;assert.ok(['stepwise_transition_usage','stepwise_transition_anonymous_usage'].includes(name));assert.equal(args.p_action,'health_probe');return {error:{code:'22023'}};}};
     const route = load('src/app/api/preview-health/route.ts',id => {
       if(id==='@/lib/deploymentIsolation')return g;
       if(id==='@/lib/usageLimits')return {createSupabaseServerClient:()=>client};
@@ -116,7 +116,7 @@ test('health check is preview-only and does not touch network on wrong configura
     const res=await route.GET();
     assert.equal(res.status,200);
     assert.deepEqual(await res.json(),{ok:true,environment:'preview',database:'staging',paidAi:'disabled'});
-    assert.equal(calls,3);
+    assert.equal(calls,4);
   } finally {
     globalThis.fetch=originalFetch;
     for (const key of Object.keys(process.env)) if (!(key in saved)) delete process.env[key];

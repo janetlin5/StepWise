@@ -27,6 +27,10 @@ export async function GET() {
       p_event_type: null, p_fingerprint: null,
     });
     if (probe.error?.code !== "22023") return response({ ok: false }, 503);
+    const guestProbe = await server.rpc("stepwise_transition_anonymous_usage", {
+      p_action:"health_probe",p_session_id:null,p_request_id:null,p_event_type:null,p_fingerprint:null,p_network_digest:null,p_network_day:null,
+    });
+    if (guestProbe.error?.code !== "22023") return response({ok:false},503);
     return response({ ok: true, environment: "preview", database: "staging", paidAi: "disabled" }, 200);
   } catch {
     return response({ ok: false }, 503);

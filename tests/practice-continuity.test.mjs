@@ -134,7 +134,7 @@ test('anonymous or budget-denied practice cannot invoke a provider',async()=>{
  let calls=0;
  const model=async()=>{calls++;throw Error('unexpected provider call');};
  const body={mode:'generate_practice',message:'Generate algebra practice',currentProblem:'3x+5=17'};
- assert.equal((await harness(model,{signedIn:false}).POST(request(body))).status,401);
+ assert.equal((await harness(model,{signedIn:false}).POST(request(body))).status,503);
  assert.equal((await harness(model,{reserveDecision:'budget_exceeded'}).POST(request(body))).status,503);
  assert.equal(calls,0);
 });

@@ -1,4 +1,5 @@
 import { paidAiAllowed } from "@/lib/deploymentIsolation";
+import { prepareAnonymousUsage, trialIdentity, type TrialIdentity } from "@/lib/anonymousUsage";
 import { AtomicUsageError, prepareAtomicUsage, type AtomicUsageScope } from "@/lib/atomicUsage";
 import { authorizeSession, updateOwnedSession } from "@/lib/sessionOwnership";
 import { ApiInputError, readJsonObject, requireTextWithinLimit, validateLearningProfile } from "@/lib/apiSecurity";
@@ -8,10 +9,6 @@ import { hasAnswerCheckIntent } from "@/lib/answerCheckIntent";
 import OpenAI from "openai";
 import { NextResponse } from "next/server";
 import type { LearningProfile } from "@/lib/learningProfile";
-import {
-  addAnonymousDemoUsageCookie,
-  checkAnonymousDemoUsage,
-} from "@/lib/anonymousDemoLimit";
 import {
   createSupabaseServerClient,
   getAuthenticatedUser,
@@ -229,6 +226,8 @@ export async function POST(request: Request) {
   const startedAt = performance.now();
   let previousMark = startedAt;
   let usageScope: AtomicUsageScope | undefined;
+  let guestIdentity: TrialIdentity | undefined;
+  const guestResponse = <T extends NextResponse>(response:T,used:number) => guestIdentity!.attach(response,used);
   const mark = (stage: string) => {
     const now = performance.now();
     console.info("Homework analysis timing", {
@@ -311,7 +310,7 @@ export async function POST(request: Request) {
     const user = await getAuthenticatedUser(accessToken);
     // Account profile data is not accepted from the browser.
     const learningProfile = user ? undefined : body.learningProfile;
-    const anonymousUsage = user ? null : checkAnonymousDemoUsage(request);
+    
 
 
     if (!fileType.startsWith("image/")) {
@@ -327,15 +326,17 @@ export async function POST(request: Request) {
       });
     }
 
-    if (!user || user.is_anonymous) return NextResponse.json({ message: "Sign in to use paid AI homework analysis." }, { status: 401 });
+    if ((accessToken && !user) || user?.is_anonymous) return NextResponse.json({ message: "Please sign in with a valid account." }, { status: 401 });
+    if (!user) guestIdentity=trialIdentity(request);
     mark("authentication_and_usage");
     if (user) {
       sessionId = await authorizeSession(createSupabaseServerClient(accessToken), sessionId, user.id);
     }
 
     const visionModel = process.env.OPENAI_VISION_MODEL ?? process.env.OPENAI_MODEL ?? "gpt-4.1";
-    usageScope = await prepareAtomicUsage({request,userId:user.id,eventType:"upload_analysis",payload:body,
-      models:[...new Set([visionModel,process.env.OPENAI_MODEL ?? "gpt-4.1-mini"])],maxCalls:2,maxOutputTokens:3000});
+    usageScope = user ? await prepareAtomicUsage({request,userId:user.id,eventType:"upload_analysis",payload:body,
+      models:[...new Set([visionModel,process.env.OPENAI_MODEL ?? "gpt-4.1-mini"])],maxCalls:2,maxOutputTokens:3000}) : await prepareAnonymousUsage({identity:guestIdentity!,request,eventType:"upload_analysis",payload:body,maxCalls:2,maxOutputTokens:1500});
+    const anonymousUsage=guestIdentity?{get used(){return usageScope!.used!;},limit:5}:null;
     const openai = usageScope.meter(new OpenAI({apiKey:process.env.OPENAI_API_KEY,timeout:45000,maxRetries:0}));
 
     const completion = await openai.chat.completions.create({
@@ -464,14 +465,14 @@ ${exactCheck ? "Extract the original problem only. Do not solve or evaluate answ
       sessionId,
       anonymousUsage: anonymousUsage
         ? {
-            used: anonymousUsage.used + 1,
+            used: anonymousUsage.used,
             limit: anonymousUsage.limit,
           }
         : undefined,
     });
 
     if (anonymousUsage) {
-      return addAnonymousDemoUsageCookie(response, anonymousUsage.used + 1);
+      return guestResponse(response, anonymousUsage.used);
     }
 
     return response;
@@ -480,7 +481,10 @@ ${exactCheck ? "Extract the original problem only. Do not solve or evaluate answ
     if (error instanceof ApiInputError) {
       return NextResponse.json({ message: error.message }, { status: error.status });
     }
-    if (error instanceof AtomicUsageError) return NextResponse.json({message:error.message},{status:error.status});
+    if (error instanceof AtomicUsageError) {
+      const response=NextResponse.json({message:error.message,...(guestIdentity && error.status===429?{anonymousUsage:{used:5,limit:5}}:{})},{status:error.status});
+      return guestIdentity?guestIdentity.attach(response,error.status===429?5:undefined):response;
+    }
     mark("failed");
     const timeout = error instanceof OpenAI.APIConnectionTimeoutError;
     const invalidResponse = error instanceof HomeworkAnalysisResponseError;
