@@ -1,3 +1,4 @@
+import { preflightRequest, admitVerifiedAccount } from "@/lib/requestAdmission";
 import { ApiInputError, readJsonObject } from "@/lib/apiSecurity";
 import { NextResponse } from "next/server";
 import {
@@ -40,9 +41,15 @@ type ConversationMessageRow = {
 };
 
 export async function GET(request: Request) {
+  const admission = preflightRequest(request, "conversation-read");
+  if (admission) return admission;
   try {
     const accessToken = getBearerToken(request);
     const user = await getAuthenticatedUser(accessToken);
+    if (user && !user.is_anonymous) {
+      const accountAdmission = admitVerifiedAccount("conversation-read", user.id);
+      if (accountAdmission) return accountAdmission;
+    }
 
     if (!user || user.is_anonymous) {
       return NextResponse.json(
@@ -265,6 +272,8 @@ function toPlainObject(value: unknown) {
 }
 
 export async function PATCH(request: Request) {
+  const admission = preflightRequest(request, "conversation-write");
+  if (admission) return admission;
   try {
     // Session-status updates are state-changing, so they get the same
     // same-origin check as the other mutation routes. (GET is a Bearer-authed
@@ -281,6 +290,10 @@ export async function PATCH(request: Request) {
 
     const accessToken = getBearerToken(request);
     const user = await getAuthenticatedUser(accessToken);
+    if (user && !user.is_anonymous) {
+      const accountAdmission = admitVerifiedAccount("conversation-write", user.id);
+      if (accountAdmission) return accountAdmission;
+    }
 
     if (!user || user.is_anonymous) {
       return NextResponse.json(

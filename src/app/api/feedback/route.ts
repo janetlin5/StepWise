@@ -1,9 +1,12 @@
+import { preflightRequest, admitVerifiedAccount } from "@/lib/requestAdmission";
 import { ApiInputError, readJsonObject, isAllowedRequestOrigin, isWriteLimitError, feedbackPagePath, MAX_FEEDBACK_MESSAGE_CHARS } from "@/lib/apiSecurity";
 import { NextResponse } from "next/server";
 import { createSupabaseServerClient, getAuthenticatedUser, getBearerToken } from "@/lib/usageLimits";
 
 const allowedCategories = new Set(["Tutor response issue","Screenshot problem","Bug","Suggestion","Question","Other"]);
 export async function POST(request: Request) {
+  const admission = preflightRequest(request, "feedback");
+  if (admission) return admission;
   try {
     if (!isAllowedRequestOrigin(request)) return NextResponse.json({message:"Forbidden."},{status:403});
     const body=await readJsonObject(request,32000,["message","category","pageUrl"]);
@@ -11,6 +14,10 @@ export async function POST(request: Request) {
     if (!message || message.length>MAX_FEEDBACK_MESSAGE_CHARS) return NextResponse.json({message:"Send a short note (up to 2,000 characters)."},{status:400});
     const token=getBearerToken(request);
     const user=await getAuthenticatedUser(token);
+    if (user && !user.is_anonymous) {
+      const accountAdmission = admitVerifiedAccount("feedback", user.id);
+      if (accountAdmission) return accountAdmission;
+    }
     if (!user || user.is_anonymous) return NextResponse.json({message:"Sign in to send feedback."},{status:401});
     if (!process.env.SUPABASE_SERVICE_ROLE_KEY) return NextResponse.json({message:"Feedback unavailable."},{status:503});
     const category=typeof body.category==="string" && allowedCategories.has(body.category)?body.category:"Other";

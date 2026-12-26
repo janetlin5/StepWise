@@ -104,16 +104,17 @@ test('health check is preview-only and does not touch network on wrong configura
     const client = {from(){calls++;return {select(){return {limit:async()=>({error:null})};}};},rpc:async(name,args)=>{calls++;assert.ok(['stepwise_transition_usage','stepwise_transition_anonymous_usage','stepwise_authorize_ai_dispatch_v2','stepwise_record_ai_call_v2'].includes(name));assert.equal(args.p_action,'health_probe');return {error:{code:'22023'}};}};
     const route = load('src/app/api/preview-health/route.ts',id => {
       if(id==='@/lib/deploymentIsolation')return g;
+      if(id==='@/lib/requestAdmission')return load('src/lib/requestAdmission.ts');
       if(id==='@/lib/usageLimits')return {createSupabaseServerClient:()=>client};
       return require(id);
     });
     Object.assign(process.env,{VERCEL:'1',VERCEL_ENV:'production'});
-    assert.equal((await route.GET()).status,404);
+    assert.equal((await route.GET(new Request('https://preview.example/api/preview-health'))).status,404);
     Object.assign(process.env,{VERCEL_ENV:'preview',NEXT_PUBLIC_SUPABASE_URL:prod,NEXT_PUBLIC_SUPABASE_ANON_KEY:anon,SUPABASE_SERVICE_ROLE_KEY:svc});
-    assert.equal((await route.GET()).status,503);
+    assert.equal((await route.GET(new Request('https://preview.example/api/preview-health'))).status,503);
     assert.equal(calls,0);
     process.env.NEXT_PUBLIC_SUPABASE_URL=staging;
-    const res=await route.GET();
+    const res=await route.GET(new Request('https://preview.example/api/preview-health'));
     assert.equal(res.status,200);
     assert.deepEqual(await res.json(),{ok:true,environment:'preview',database:'staging',paidAi:'disabled'});
     assert.equal(calls,6);

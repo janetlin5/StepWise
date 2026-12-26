@@ -1,3 +1,4 @@
+import { preflightRequest, admitVerifiedAccount } from "@/lib/requestAdmission";
 import { paidAiAllowed } from "@/lib/deploymentIsolation";
 import { prepareAnonymousUsage, trialIdentity, type TrialIdentity } from "@/lib/anonymousUsage";
 import { AtomicUsageError, prepareAtomicUsage, type AtomicUsageScope } from "@/lib/atomicUsage";
@@ -222,6 +223,8 @@ JSON shape:
 `;
 
 export async function POST(request: Request) {
+  const admission = preflightRequest(request, "analyze-homework");
+  if (admission) return admission;
   const requestId = crypto.randomUUID();
   const startedAt = performance.now();
   let previousMark = startedAt;
@@ -309,6 +312,10 @@ export async function POST(request: Request) {
     const accessToken = getBearerToken(request);
     if (request.headers.has('authorization') && !accessToken) return NextResponse.json({message:'Please sign in with a valid account.'},{status:401});
     const user = await getAuthenticatedUser(accessToken);
+    if (user && !user.is_anonymous) {
+      const accountAdmission = admitVerifiedAccount("analyze-homework", user.id);
+      if (accountAdmission) return accountAdmission;
+    }
     // Account profile data is not accepted from the browser.
     const learningProfile = user ? undefined : body.learningProfile;
     

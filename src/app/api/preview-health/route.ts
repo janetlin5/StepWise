@@ -1,3 +1,4 @@
+import { preflightRequest } from "@/lib/requestAdmission";
 import { NextResponse } from "next/server";
 import { deploymentMode, serverSupabaseConfig } from "@/lib/deploymentIsolation";
 import { createSupabaseServerClient } from "@/lib/usageLimits";
@@ -5,7 +6,9 @@ import { createSupabaseServerClient } from "@/lib/usageLimits";
 export const dynamic = "force-dynamic";
 
 // Preview-only, read-only and no AI calls. Returns no secrets or row data.
-export async function GET() {
+export async function GET(request: Request) {
+  const admission = preflightRequest(request, "preview-health");
+  if (admission) return admission;
   const response = (body: object, status: number) =>
     NextResponse.json(body, { status, headers: { "Cache-Control": "no-store" } });
   try {

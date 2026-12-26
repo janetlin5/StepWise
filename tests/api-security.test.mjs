@@ -163,6 +163,11 @@ function loadRoute(name, services) {
   const require = createRequire(import.meta.url);
   new Function('exports', 'require', js)(exports, (id) => {
     if (id === '@/lib/apiSecurity') return api;
+    if (id === '@/lib/requestAdmission') {
+      const admission = {};
+      const code=ts.transpileModule(fs.readFileSync('src/lib/requestAdmission.ts','utf8'),{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}}).outputText;
+      new Function('exports','require',code)(admission,require);return admission;
+    }
     if (id === '@/lib/usageLimits' && services) return services;
     if (id === '@/lib/deploymentIsolation') {
       const guard = {};

@@ -1,3 +1,4 @@
+import { preflightRequest, admitVerifiedAccount } from "@/lib/requestAdmission";
 import { paidAiAllowed } from "@/lib/deploymentIsolation";
 import { prepareAnonymousUsage, trialIdentity, type TrialIdentity } from "@/lib/anonymousUsage";
 import { AtomicUsageError, prepareAtomicUsage, type AtomicUsageScope } from "@/lib/atomicUsage";
@@ -341,6 +342,8 @@ function getAdaptiveGuidance({
 }
 
 export async function POST(request: Request) {
+  const admission = preflightRequest(request, "demo-help");
+  if (admission) return admission;
   const requestId = crypto.randomUUID();
   const startedAt = performance.now();
   let previousMark = startedAt;
@@ -451,6 +454,10 @@ export async function POST(request: Request) {
     const accessToken = getBearerToken(request);
     if (request.headers.has('authorization') && !accessToken) return NextResponse.json({message:'Please sign in with a valid account.'},{status:401});
     const user = await getAuthenticatedUser(accessToken);
+    if (user && !user.is_anonymous) {
+      const accountAdmission = admitVerifiedAccount("demo-help", user.id);
+      if (accountAdmission) return accountAdmission;
+    }
     mark("authentication");
     const hintLevel = typeof body.hintLevel === "string" && Object.hasOwn(hintInstructions, body.hintLevel)
       ? body.hintLevel

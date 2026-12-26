@@ -1,12 +1,19 @@
+import { preflightRequest, admitVerifiedAccount } from "@/lib/requestAdmission";
 import { NextResponse } from "next/server";
 import { ApiInputError, isWriteLimitError, isAllowedRequestOrigin, readJsonObject, requireTextWithinLimit } from "@/lib/apiSecurity";
 import { createSupabaseServerClient, getAuthenticatedUser, getBearerToken } from "@/lib/usageLimits";
 
 export async function POST(request: Request) {
+  const admission = preflightRequest(request, "assignments");
+  if (admission) return admission;
   if (!isAllowedRequestOrigin(request)) return NextResponse.json({ error: "Forbidden" }, { status: 403 });
   try {
     const token = getBearerToken(request);
     const user = await getAuthenticatedUser(token);
+    if (user && !user.is_anonymous) {
+      const accountAdmission = admitVerifiedAccount("assignments", user.id);
+      if (accountAdmission) return accountAdmission;
+    }
     if (!user || user.is_anonymous) return NextResponse.json({ error: "Please sign in." }, { status: 401 });
     if (!process.env.SUPABASE_SERVICE_ROLE_KEY) return NextResponse.json({ error: "Assignment service unavailable." }, { status: 503 });
     const body = await readJsonObject(request, 48000);
