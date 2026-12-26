@@ -40,6 +40,9 @@ begin
  if public.stepwise_authorize_ai_dispatch('dispatch',u,k,false,'ai_message',f,3,100,'openai','mock','test',h)->>'decision' is distinct from 'disabled' then raise exception 'kill switch between calls'; end if;
  if (select dispatch_count=2 and dispatch_ceiling_microusd=200 and status='processing' from stepwise_usage.usage_events where request_id=k) is not true then raise exception 'registered dispatch accounting'; end if;
  if (select dispatch_count=1 and dispatch_ceiling_microusd=100 and status='processing' from stepwise_usage.anonymous_events where request_id=gk) is not true then raise exception 'guest dispatch accounting'; end if;
+ if public.stepwise_record_ai_call('record',u,k,false,'ai_message',f,1,40,10,0,5,'mock','mock-registered-1')->>'decision' is distinct from 'recorded' then raise exception 'first receipt'; end if;
+ if public.stepwise_record_ai_call('record',u,k,false,'ai_message',f,2,40,10,0,5,'mock','mock-registered-2')->>'decision' is distinct from 'recorded' then raise exception 'second receipt'; end if;
+ if public.stepwise_record_ai_call('record',s,gk,true,'ai_message',f,1,40,10,0,5,'mock','mock-guest-1')->>'decision' is distinct from 'recorded' then raise exception 'guest receipt'; end if;
  if public.stepwise_transition_usage('complete',u,k,'ai_message',f,p_actual=>80,p_input_tokens=>20,p_output_tokens=>10)->>'decision' is distinct from 'completed' then raise exception 'settlement while disabled'; end if;
  if public.stepwise_transition_anonymous_usage('complete',s,gk,'ai_message',f,net,d,p_actual=>40,p_input_tokens=>10,p_output_tokens=>5)->>'decision' is distinct from 'completed' then raise exception 'guest settlement while disabled'; end if;
  if (select reserved_microusd=0 and spent_microusd=120 from stepwise_usage.budget_windows where month_start=m) is not true then raise exception 'settlement invariant'; end if;

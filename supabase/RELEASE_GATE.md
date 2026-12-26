@@ -3,7 +3,7 @@
 **Current state: staging development only. No production merge, promotion or database migration.**
 
 ## Verified staging foundation
-- Eight version-controlled migrations; compare the independently reconstructed post-1A baseline with historical replay through both usage lifecycle migrations. The pre-1A baseline is inferred; production schema equivalence has not been established.
+- Nine version-controlled migrations; compare the independently reconstructed post-1A baseline with historical replay through both usage lifecycle migrations. The pre-1A baseline is inferred; production schema equivalence has not been established.
 - Run ownership, constraints, rollback-only atomic lifecycle regression and real independent-connection budget/idempotency tests in both disposable databases.
 - All AI provider calls must enter through the server-side atomic meter; Preview rejects paid AI and uses only staging credentials. Verify new Preview health (including the real RPC rejection probe) and content-security policy before any staging flow test.
 - Browser clients may read only their own learning profile; no browser database writes or shared account profile local cache.
@@ -11,6 +11,9 @@
 ## Phase 1B.4A dispatch release gate
 - New dispatch gate starts disabled; explicitly approve exact pricing-policy JSON SHA-256, version, model rates and provider project-enforced limits, budget amounts, and guest opt-in before any live calls. No rollback to an unguarded app with provider keys active. Verify both master and guest flags and all per-call regression tests.
 - Reconciliation/expiry, privacy and provider-side configuration remain explicit release prerequisites. See docs/phase-1b4a-dispatch-governance.md.
+
+## Phase 1B.4B recovery release gate
+- Provider receipts are mandatory for new dispatched requests; verify receipt totals against settlement and rehearse owner-only recovery, evidence entry, and repeated recovery. Unmeasured or legacy claims stay held. No scheduled recovery or external invoice ingestion enabled. See docs/phase-1b4b-receipt-recovery.md.
 
 ## Required before production or paid activation
 - Confirm target project, approved change window, backup/restore capability, constraints, functions, grants, policies, duplicate normalized assignment questions and orphan/cross-owner counts. Preserve existing records; resolve conflicts explicitly. Do not silently delete.

@@ -40,10 +40,10 @@ test('anonymous scope pins approved model and output ceiling, rejects network ca
  const rate={maxInputTokens:1000,inputMicrousdPerMillion:1000000,cachedInputMicrousdPerMillion:1000000,outputMicrousdPerMillion:1000000,responseModels:['mini-1']};
  const policy={version:'test',approvalHash:"\\xabababababababababababababababababababababababababababababababab",models:{mini:rate}};
  const actions=[];
- const scope=await atomic.beginUsageScope({policy,forcedModel:'mini',maxCalls:1,maxOutputTokens:500,rpc:async a=>{actions.push(a.p_action);return {decision:{reserve:'reserved',dispatch:'authorized',complete:'completed'}[a.p_action],used:1};}});
+ const scope=await atomic.beginUsageScope({policy,forcedModel:'mini',maxCalls:1,maxOutputTokens:500,rpc:async a=>{actions.push(a.p_action);return {decision:{reserve:'reserved',dispatch:'authorized',record:'recorded',complete:'completed'}[a.p_action],used:1};}});
  await scope.call(async p=>{assert.equal(p.model,'mini');assert.equal(p.max_completion_tokens,500);return {model:'mini-1',usage:{prompt_tokens:20,completion_tokens:10}};},{model:'expensive',max_completion_tokens:700});
  await scope.finish();
- assert.deepEqual(actions,['reserve','dispatch','complete']);
+ assert.deepEqual(actions,['reserve','dispatch','record','complete']);
  assert.equal(scope.used,1);
  await assert.rejects(atomic.beginUsageScope({policy,maxCalls:1,maxOutputTokens:500,rpc:async()=>({decision:'network_limited'})}),e=>e.status===503);
 });

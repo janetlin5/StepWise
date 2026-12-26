@@ -71,6 +71,7 @@ export async function prepareAtomicUsage(input: Prepare) {
     const shared={p_request_id:requestId,p_event_type:input.eventType,p_fingerprint:fingerprint};
     const {data,error} = args.p_action==="dispatch"
       ? await client.rpc("stepwise_authorize_ai_dispatch",{...shared,p_actor_id:input.userId,p_guest:false,...args})
+      : args.p_action==="record" ? await client.rpc("stepwise_record_ai_call",{...shared,p_actor_id:input.userId,p_guest:false,...args})
       : await client.rpc("stepwise_transition_usage",{...shared,p_user_id:input.userId,...args});
     if (error || !obj(data) || typeof data.decision!=="string") throw unavailable();
     return data as Decision;
@@ -97,12 +98,18 @@ export async function beginUsageScope({rpc,policy,maxCalls,maxOutputTokens,force
   let claimed=false, claimAttempted=false, uncertain=false, inFlight=false, abandoned=false, blocked=false;
   let calls=0, inputTokens=0, outputTokens=0, actual=0;
   let finalizing: Promise<void>|undefined;
-  const collect=(response: unknown, rate: Rate, outputLimit:number) => {
+  const collect=async(response: unknown, rate: Rate, outputLimit:number) => {
     if (!obj(response) || typeof response.model!=="string" || !rate.responseModels.includes(response.model) || !obj(response.usage)) throw unavailable();
     const u=response.usage, p=u.prompt_tokens, c=u.completion_tokens;
     const cached=obj(u.prompt_tokens_details)?u.prompt_tokens_details.cached_tokens??0:0;
     if (!integer(p,0,100000000) || !integer(c,0,100000000) || !integer(cached,0,p)) throw unavailable();
-    inputTokens+=p;outputTokens+=c;actual+=usd(p,cached,c,rate);
+    const cost=usd(p,cached,c,rate);
+    const providerId=typeof response.id==="string" && /^[A-Za-z0-9._:-]{1,128}$/.test(response.id)?response.id:null;
+    // Persist measured usage before returning the provider result. On failure, never repeat the provider call.
+    const receipt=await rpc({p_action:"record",p_ordinal:calls,p_actual:cost,p_input_tokens:p,p_cached_tokens:cached,p_output_tokens:c,
+      p_response_model:response.model,p_provider_response_id:providerId});
+    if(receipt.decision!=="recorded" && receipt.decision!=="replay") throw unavailable();
+    inputTokens+=p;outputTokens+=c;actual+=cost;
     if (!Number.isSafeInteger(actual)) throw unavailable();
     // Measured overrun is still settled; it must never authorize another subcall.
     if(p>rate.maxInputTokens || c>outputLimit) blocked=true;
@@ -156,7 +163,7 @@ export async function beginUsageScope({rpc,policy,maxCalls,maxOutputTokens,force
             for await (const chunk of response as AsyncIterable<unknown>) {
               if (obj(chunk) && chunk.usage!=null) {
                 if (measured) throw unavailable();
-                collect(chunk,rate,output);measured=true;
+                await collect(chunk,rate,output);measured=true;
               }
               yield chunk;
             }
@@ -166,7 +173,7 @@ export async function beginUsageScope({rpc,policy,maxCalls,maxOutputTokens,force
           finally { if(!eof || !measured) uncertain=true;inFlight=false; }
         })();
       }
-      collect(response,rate,output);
+      await collect(response,rate,output);
       inFlight=false;
       return response;
     } catch(error) {

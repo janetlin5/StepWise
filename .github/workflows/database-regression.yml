@@ -39,6 +39,7 @@ jobs:
           psql -X -v ON_ERROR_STOP=1 -f supabase/migrations/20261225213626_stepwise_1b2_claim_budget_recheck.sql
           psql -X -v ON_ERROR_STOP=1 -f supabase/migrations/20261226003907_stepwise_1b3_anonymous_trial.sql
           psql -X -v ON_ERROR_STOP=1 -f supabase/migrations/20261226005330_stepwise_1b4a_ai_dispatch_controls.sql
+          psql -X -v ON_ERROR_STOP=1 -f supabase/migrations/20261226014014_stepwise_1b4b_receipt_recovery.sql
       - name: Replay historical migrations and compare schemas
         run: |
           createdb stepwise_replay
@@ -57,6 +58,7 @@ jobs:
           psql -X -v ON_ERROR_STOP=1 -d stepwise_replay -f supabase/tests/atomic_usage_regression.sql
           psql -X -v ON_ERROR_STOP=1 -d stepwise_replay -f supabase/tests/anonymous_trial_regression.sql
           psql -X -v ON_ERROR_STOP=1 -d stepwise_replay -f supabase/tests/ai_dispatch_regression.sql
+          psql -X -v ON_ERROR_STOP=1 -d stepwise_replay -f supabase/tests/ai_receipt_recovery_regression.sql
           PGDATABASE=stepwise_replay bash supabase/tests/atomic_usage_concurrency.sh
           PGDATABASE=stepwise_replay bash supabase/tests/anonymous_trial_concurrency.sh
           PGDATABASE=stepwise_replay bash supabase/tests/ai_dispatch_concurrency.sh
@@ -72,6 +74,8 @@ jobs:
         run: psql -X -v ON_ERROR_STOP=1 -f supabase/tests/anonymous_trial_regression.sql
       - name: AI dispatch lifecycle
         run: psql -X -v ON_ERROR_STOP=1 -f supabase/tests/ai_dispatch_regression.sql
+      - name: Receipt recovery lifecycle
+        run: psql -X -v ON_ERROR_STOP=1 -f supabase/tests/ai_receipt_recovery_regression.sql
       - name: Atomic usage independent connections
         run: bash supabase/tests/atomic_usage_concurrency.sh
       - name: Anonymous trial independent connections

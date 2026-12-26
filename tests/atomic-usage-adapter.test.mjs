@@ -16,7 +16,7 @@ function harness(overrides={}) {
  const actions=[];
  const rpc=async args=>{
    actions.push(args);
-   return {decision:overrides[args.p_action]??({reserve:'reserved',dispatch:'authorized',complete:'completed',release:'released',uncertain:'uncertain'})[args.p_action]};
+   return {decision:overrides[args.p_action]??({reserve:'reserved',dispatch:'authorized',record:'recorded',complete:'completed',release:'released',uncertain:'uncertain'})[args.p_action]};
  };
  return {actions,start:()=>beginUsageScope({rpc,policy,maxCalls:2,maxOutputTokens:100})};
 }
@@ -32,7 +32,7 @@ test('reserve precedes provider; charge measured totals once across multiple cal
  await scope.call(call,props);
  await scope.call(call,props);
  await scope.finish();await scope.finish();
- assert.deepEqual(h.actions.map(a=>a.p_action),['reserve','dispatch','dispatch','complete']);
+ assert.deepEqual(h.actions.map(a=>a.p_action),['reserve','dispatch','record','dispatch','record','complete']);
  assert.deepEqual(h.actions.at(-1),{p_action:'complete',p_actual:220,p_input_tokens:200,p_output_tokens:20});
 });
 test('quota, budget and replay denials do not create a scope',async()=>{
@@ -133,7 +133,7 @@ test('kill switch between calls prevents further provider work and settles alrea
  const actions=[];
  const scope=await beginUsageScope({policy,maxCalls:2,maxOutputTokens:100,rpc:async a=>{
    actions.push(a);
-   return {decision:a.p_action==='reserve'?'reserved':a.p_action==='dispatch'?(a.p_ordinal===1?'authorized':'disabled'):'completed'};
+   return {decision:a.p_action==='reserve'?'reserved':a.p_action==='dispatch'?(a.p_ordinal===1?'authorized':'disabled'):a.p_action==='record'?'recorded':'completed'};
  }});
  let providerCalls=0;
  const provider=async()=>{providerCalls++;return response;};
@@ -141,10 +141,10 @@ test('kill switch between calls prevents further provider work and settles alrea
  await assert.rejects(scope.call(provider,props),e=>e.status===503);
  await scope.finish();
  assert.equal(providerCalls,1);
- assert.deepEqual(actions.map(a=>a.p_action),['reserve','dispatch','dispatch','complete']);
+ assert.deepEqual(actions.map(a=>a.p_action),['reserve','dispatch','record','dispatch','complete']);
  assert.equal(actions[1].p_estimate,1200);
  assert.equal(actions[1].p_policy_sha256,policy.approvalHash);
- assert.equal(actions[3].p_actual,110);
+ assert.equal(actions[4].p_actual,110);
 });
 test('disabled gate and unapproved config release before provider; unknown dispatch outcomes remain held',async()=>{
  for(const decision of ['disabled','policy_unavailable','limit_exceeded']){
@@ -175,4 +175,24 @@ test('hash emitted by real parser is accepted, invalid encoding fails before res
  for(const approvalHash of ['', 'x'+'ab'.repeat(32), 'ab'.repeat(32)]){
   await assert.rejects(beginUsageScope({policy:{...approved,approvalHash},maxCalls:1,maxOutputTokens:100,rpc:async()=>{throw Error('must not reserve')}}),e=>e.status===503);
  }
+});
+
+test('durable measured receipt precedes provider result and exact aggregate settlement',async()=>{
+ const h=harness(),scope=await h.start();
+ const result=await scope.call(async()=>({...response,id:'chatcmpl-fixture'}),props);
+ assert.equal(result.id,'chatcmpl-fixture');
+ assert.deepEqual(h.actions.at(-1),{p_action:'record',p_ordinal:1,p_actual:110,p_input_tokens:100,p_cached_tokens:20,p_output_tokens:10,p_response_model:'mock-1',p_provider_response_id:'chatcmpl-fixture'});
+ await scope.finish();
+ assert.deepEqual(h.actions.map(a=>a.p_action),['reserve','dispatch','record','complete']);
+});
+test('receipt persistence failure blocks retry and holds the request',async()=>{
+ const actions=[];let calls=0;
+ const scope=await beginUsageScope({policy,maxCalls:2,maxOutputTokens:100,rpc:async a=>{
+  actions.push(a.p_action);
+  if(a.p_action==='record')throw Error('receipt transport lost');
+  return {decision:{reserve:'reserved',dispatch:'authorized',uncertain:'uncertain'}[a.p_action]};
+ }});
+ const provider=async()=>{calls++;return response};
+ await assert.rejects(scope.call(provider,props));await assert.rejects(scope.call(provider,props));await assert.rejects(scope.finish());
+ assert.equal(calls,1);assert.deepEqual(actions,['reserve','dispatch','record','uncertain']);
 });
