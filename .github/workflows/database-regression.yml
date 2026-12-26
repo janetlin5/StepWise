@@ -72,6 +72,13 @@ jobs:
             psql -X -v ON_ERROR_STOP=1 -d "$db" -f supabase/migrations/20261226212551_stepwise_1b6e_registered_dispatch_concurrency.sql
             psql -X -v ON_ERROR_STOP=1 -d "$db" -f supabase/migrations/20261226214323_stepwise_1b6f_index_consolidation.sql
             psql -X -v ON_ERROR_STOP=1 -d "$db" -f supabase/tests/index_consolidation_regression.sql
+            if [ "$db" = stepwise_hardened ]; then
+              createdb -T "$db" stepwise_fk_test
+              PGDATABASE=stepwise_fk_test bash supabase/tests/fk_scale_regression.sh supabase/tests/pending_1b6g_fk_access_paths.sql
+              dropdb stepwise_fk_test
+            fi
+            psql -X -v ON_ERROR_STOP=1 -d "$db" -f supabase/tests/pending_1b6g_fk_access_paths.sql
+            psql -X -v ON_ERROR_STOP=1 -d "$db" -f supabase/tests/restricted_table_regression.sql
             pg_dump --schema-only --no-owner --schema=public --schema=stepwise_private --schema=stepwise_usage --schema=stepwise_auth --schema=auth "$db" | sed '/^\\restrict /d; /^\\unrestrict /d' > "$db.sql"
           done
           diff -u stepwise_hardened.sql stepwise_hardened_replay.sql
