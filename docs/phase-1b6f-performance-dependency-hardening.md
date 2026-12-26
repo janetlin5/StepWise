@@ -12,3 +12,6 @@ Advisories: https://github.com/advisories/GHSA-238p-pmpm-9mq7 and https://github
 
 ## Deferred findings
 Unindexed foreign keys and unused indexes are informational pending representative query and delete plans; do not add/drop indiscriminately. RLS-enabled private tables without policies intentionally deny client access; no policy changes. No measured production performance savings claimed.
+
+## Staging registration
+Applied migration `20261226214323_stepwise_1b6f_index_consolidation` after successful independent CI and preview build of `65ed7fba`. Readback: duplicate absent, original and active-dispatch unique indexes valid, auth/usage/receipt row counts unchanged (zero). Duplicate-index advisor warning cleared. GitHub Actions candidate runs 52011913242 and 52011919301 passed (133 application tests, independent database regression and restore).
