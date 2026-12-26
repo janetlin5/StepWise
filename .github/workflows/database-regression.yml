@@ -72,6 +72,7 @@ jobs:
             pg_dump --schema-only --no-owner --schema=public --schema=stepwise_private --schema=stepwise_usage --schema=stepwise_auth --schema=auth "$db" | sed '/^\\restrict /d; /^\\unrestrict /d' > "$db.sql"
           done
           diff -u stepwise_hardened.sql stepwise_hardened_replay.sql
+          PGDATABASE=stepwise_hardened bash supabase/tests/backup_restore_drill.sh
           PGDATABASE=stepwise_hardened bash supabase/tests/ai_fenced_pricing_concurrency.sh
           PGDATABASE=stepwise_hardened_replay bash supabase/tests/ai_fenced_pricing_concurrency.sh
           PGDATABASE=stepwise_hardened bash supabase/tests/ai_emergency_stop_concurrency.sh
