@@ -39,5 +39,12 @@ begin
  if public.stepwise_transition_anonymous_usage('claim',s,j,result#>>'{}',f,n,d,p_provider=>'openai',p_model=>'mock')->>'decision'<>'budget_exceeded' then raise exception 'claim budget recheck'; end if;
  if public.stepwise_transition_anonymous_usage('release',s,j,result#>>'{}',f,n,d)->>'decision'<>'released' then raise exception 'preclaim release'; end if;
  if (select reserved_microusd=300 and spent_microusd=650 from stepwise_usage.anonymous_budget_windows where month_start=m) is not true then raise exception 'release accounting'; end if;
+ -- Seed only synthetic, already-released events within this rollback transaction to test the daily cap.
+ insert into stepwise_usage.anonymous_events(request_id,session_id,network_digest,network_day,event_type,fingerprint,budget_month,estimated_microusd,status,created_at,settled_at,actual_microusd)
+ select gen_random_uuid(),gen_random_uuid(),other,d,'ai_message',f,m,1,'released',
+ greatest(d::timestamp at time zone 'UTC',clock_timestamp()-interval '2 minutes'),clock_timestamp(),0 from generate_series(1,15);
+ if public.stepwise_transition_anonymous_usage('reserve',s2,gen_random_uuid(),'ai_message',f,other,d,1)->>'decision'<>'network_limited' then raise exception 'daily network cap'; end if;
+ update stepwise_usage.budget_windows set limit_microusd=950 where month_start=m;
+ if public.stepwise_transition_anonymous_usage('reserve',s2,gen_random_uuid(),'ai_message',f,decode(repeat('12',32),'hex'),d,1)->>'decision'<>'budget_exceeded' then raise exception 'global budget cap'; end if;
 end $$;
 rollback;

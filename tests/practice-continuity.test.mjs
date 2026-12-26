@@ -21,9 +21,20 @@ function harness(model, options = {}) {
         const actual=load('src/lib/atomicUsage.ts');
         return {...actual,prepareAtomicUsage: async ({models,maxCalls,maxOutputTokens})=>actual.beginUsageScope({maxCalls,maxOutputTokens,policy:{version:'mock',models:Object.fromEntries(models.map(name=>[name,{maxInputTokens:10000,inputMicrousdPerMillion:1000000,cachedInputMicrousdPerMillion:1000000,outputMicrousdPerMillion:1000000,responseModels:[name]}]))},rpc:async({p_action})=>({decision:({reserve:options.reserveDecision??'reserved',claim:'claimed',complete:'completed',release:'released',uncertain:'uncertain'})[p_action]})})};
       }
+      if (id === '@/lib/anonymousUsage' && options.guestEnabled) {
+        const actual=load('src/lib/atomicUsage.ts');
+        return {
+          trialIdentity:()=>({attach:(response,used)=>{response.cookies.set('test-trial','signed');return response;}}),
+          prepareAnonymousUsage:async ({maxCalls,maxOutputTokens})=>actual.beginUsageScope({
+            maxCalls,maxOutputTokens,forcedModel:'guest-mini',
+            policy:{version:'mock',models:{'guest-mini':{maxInputTokens:10000,inputMicrousdPerMillion:1000000,cachedInputMicrousdPerMillion:1000000,outputMicrousdPerMillion:1000000,responseModels:['guest-mini']}}},
+            rpc:async({p_action})=>{options.actions?.push(p_action);return {decision:({reserve:options.reserveDecision??'reserved',claim:'claimed',complete:'completed',release:'released',uncertain:'uncertain'})[p_action],used:1};}
+          })
+        };
+      }
       if (id === '@/lib/usageLimits') return {
         getAuthenticatedUser: async () => signedIn ? { id: 'owner' } : null,
-        getBearerToken: () => undefined,
+        getBearerToken: () => options.token,
         createSupabaseServerClient: () => options.db??fallbackDb,
       };
       if (id === '@/lib/sessionOwnership' && signedIn) return { authorizeSession: async () => '11111111-1111-4111-8111-111111111111' };
@@ -137,4 +148,21 @@ test('anonymous or budget-denied practice cannot invoke a provider',async()=>{
  assert.equal((await harness(model,{signedIn:false}).POST(request(body))).status,503);
  assert.equal((await harness(model,{reserveDecision:'budget_exceeded'}).POST(request(body))).status,503);
  assert.equal(calls,0);
+});
+
+test('enabled guest practice reserves and settles through the metered path; invalid auth never downgrades',async()=>{
+ const actions=[];let calls=0;
+ const model=async input=>{calls++;assert.equal(input.model,'guest-mini');assert.ok(input.max_completion_tokens<=500);return response({currentProblem:'Solve 4y + 7 = 19.',firstStepQuestion:'What should you undo first?'});};
+ const body={mode:'generate_practice',message:'Generate algebra practice',currentProblem:'3x+5=17'};
+ const route=harness(model,{signedIn:false,guestEnabled:true,actions});
+ const result=await route.POST(request(body));
+ assert.equal(result.status,200);
+ assert.deepEqual((await result.json()).anonymousUsage,{used:1,limit:5});
+ assert.match(result.headers.get('set-cookie'),/test-trial=signed/);
+ assert.deepEqual(actions,['reserve','claim','complete']);
+ const denied=await harness(model,{signedIn:false,guestEnabled:true,reserveDecision:'quota_exceeded'}).POST(request(body));
+ assert.equal(denied.status,429);
+ assert.equal((await denied.json()).used,5);
+ assert.equal((await harness(model,{signedIn:false,guestEnabled:true,token:'invalid'}).POST(request(body))).status,401);
+ assert.equal(calls,1);
 });

@@ -953,18 +953,19 @@ ${studentMessage}
       return NextResponse.json({ message: error.message }, { status: error.status });
     }
     if (error instanceof AtomicUsageError) {
-      const response=NextResponse.json({message:error.message,...(guestIdentity && error.status===429?{anonymousUsage:{used:5,limit:5}}:{})},{status:error.status});
-      return guestIdentity?guestIdentity.attach(response,error.status===429?5:undefined):response;
+      const response=NextResponse.json({message:error.message,...(guestIdentity && error.status===429?{used:5,limit:5,anonymousUsage:{used:5,limit:5}}:{})},{status:error.status});
+      return guestIdentity?guestIdentity.attach(response,error.status===429?5:usageScope?.used):response;
     }
     console.error("Demo help API error:", error);
 
-    return NextResponse.json(
+    const failedResponse = NextResponse.json(
       {
         message:
           "I hit a temporary issue while generating the explanation. Try sending the message again.",
       },
       { status: 500 }
     );
+    return guestIdentity?guestIdentity.attach(failedResponse,usageScope?.used):failedResponse;
   }
 }
 

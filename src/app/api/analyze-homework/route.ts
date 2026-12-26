@@ -482,15 +482,15 @@ ${exactCheck ? "Extract the original problem only. Do not solve or evaluate answ
       return NextResponse.json({ message: error.message }, { status: error.status });
     }
     if (error instanceof AtomicUsageError) {
-      const response=NextResponse.json({message:error.message,...(guestIdentity && error.status===429?{anonymousUsage:{used:5,limit:5}}:{})},{status:error.status});
-      return guestIdentity?guestIdentity.attach(response,error.status===429?5:undefined):response;
+      const response=NextResponse.json({message:error.message,...(guestIdentity && error.status===429?{used:5,limit:5,anonymousUsage:{used:5,limit:5}}:{})},{status:error.status});
+      return guestIdentity?guestIdentity.attach(response,error.status===429?5:usageScope?.used):response;
     }
     mark("failed");
     const timeout = error instanceof OpenAI.APIConnectionTimeoutError;
     const invalidResponse = error instanceof HomeworkAnalysisResponseError;
     const status = error instanceof OpenAI.APIError ? error.status : undefined;
     console.error("Homework analysis failed", { requestId, timeout, status });
-    return NextResponse.json(
+    const failedResponse = NextResponse.json(
       {
         message: invalidResponse
           ? "I couldn’t process the image analysis response. Please try the upload again."
@@ -504,6 +504,7 @@ ${exactCheck ? "Extract the original problem only. Do not solve or evaluate answ
       },
       { status: timeout ? 504 : status === 429 ? 503 : 502 }
     );
+    return guestIdentity?guestIdentity.attach(failedResponse,usageScope?.used):failedResponse;
   }
 }
 

@@ -91,7 +91,9 @@ test('billable routes are wired to atomic meter, not legacy check/insert',()=>{
   const route=fs.readFileSync(`src/app/api/${name}/route.ts`,'utf8');
   assert.match(route,/prepareAtomicUsage\(/);assert.match(route,/usageScope\.meter\(/);
   assert.doesNotMatch(route,/checkUsageLimit|recordUsageEvent/);
-  assert.match(route,/if \(!user \|\| user\.is_anonymous\) return NextResponse\.json/);
+  assert.match(route,/if \(\(accessToken && !user\) \|\| user\?\.is_anonymous\) return NextResponse\.json/);
+  assert.match(route,/prepareAnonymousUsage\(/);assert.match(route,/if \(!user\) guestIdentity=trialIdentity\(request\)/);
+  assert.doesNotMatch(route,/checkAnonymousDemoUsage/);
  }
  const browser=fs.readFileSync('src/app/demo/page.tsx','utf8');
  assert.equal((browser.match(/"Idempotency-Key": requestId/g)||[]).length,2);
