@@ -141,10 +141,11 @@ export async function beginUsageScope({rpc,policy,maxCalls,maxOutputTokens,force
         p_provider:"openai",p_model:model,p_policy_version:policy.version,p_policy_sha256:policy.approvalHash,p_execution_id:executionId,p_output_limit:output});
       if(result.decision!=="authorized"){
         blocked=true;
-        if(["disabled","policy_unavailable","expired","budget_exceeded","limit_exceeded"].includes(result.decision)){
+        if(["disabled","policy_unavailable","expired","budget_exceeded","limit_exceeded","concurrency_limited"].includes(result.decision)){
           claimAttempted=priorClaimed;
           // Known rejection: no provider dispatch occurred for this subcall.
           // Existing measured calls remain eligible for settlement.
+          if(result.decision==="concurrency_limited") throw new AtomicUsageError("You have two tutoring requests still in progress. Please finish one or try again shortly.",429);
           throw new AtomicUsageError("AI tutoring is temporarily unavailable.",503);
         }
         if(!priorClaimed && ["replay","conflict","invalid_state"].includes(result.decision)) abandoned=true;

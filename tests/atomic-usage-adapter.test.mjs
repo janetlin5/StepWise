@@ -206,3 +206,12 @@ test('captures distinct provider request and response identifiers from SDK HTTP 
  const provider=()=>Object.assign(Promise.resolve(completion),{withResponse:async()=>({data:completion,request_id:'req_fixture'})});
  await scope.call(provider,props);await scope.finish();assert.equal(h.actions[2].p_provider_request_id,'req_fixture');assert.equal(h.actions[2].p_provider_response_id,'chatcmpl-fixture');assert.equal(h.actions[1].p_execution_id,h.actions[2].p_execution_id);
 });
+
+test('registered concurrency rejection returns 429, never invokes provider, releases unused reservation once',async()=>{
+ const h=harness({dispatch:'concurrency_limited'}),scope=await h.start();
+ let called=0;
+ await assert.rejects(scope.call(async()=>{called++;return response},props),e=>e.status===429);
+ await scope.finish();await scope.finish();
+ assert.equal(called,0);
+ assert.deepEqual(h.actions.map(a=>a.p_action),['reserve','dispatch','release']);
+});

@@ -69,9 +69,12 @@ jobs:
             psql -X -v ON_ERROR_STOP=1 -d "$db" -f supabase/migrations/20261226034355_stepwise_1b6a_live_session_boundary.sql
             psql -X -v ON_ERROR_STOP=1 -d "$db" -f supabase/tests/live_session_boundary_regression.sql
             psql -X -v ON_ERROR_STOP=1 -d "$db" -f supabase/tests/live_session_revocation_regression.sql
+            psql -X -v ON_ERROR_STOP=1 -d "$db" -f supabase/tests/pending_1b6e_dispatch_concurrency.sql
             pg_dump --schema-only --no-owner --schema=public --schema=stepwise_private --schema=stepwise_usage --schema=stepwise_auth --schema=auth "$db" | sed '/^\\restrict /d; /^\\unrestrict /d' > "$db.sql"
           done
           diff -u stepwise_hardened.sql stepwise_hardened_replay.sql
+          PGDATABASE=stepwise_hardened bash supabase/tests/ai_account_concurrency.sh
+          PGDATABASE=stepwise_hardened_replay bash supabase/tests/ai_account_concurrency.sh
           PGDATABASE=stepwise_hardened bash supabase/tests/backup_restore_drill.sh
           PGDATABASE=stepwise_hardened bash supabase/tests/performance_scale_regression.sh
           PGDATABASE=stepwise_hardened bash supabase/tests/ai_fenced_pricing_concurrency.sh
