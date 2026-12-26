@@ -28,7 +28,6 @@ const feedbackCategories: FeedbackCategory[] = [
 ];
 
 export default function HelpFeedbackButton({
-  context = {},
   className = "bottom-5 right-5",
   showNudge = false,
   showLauncher = true,
@@ -37,6 +36,7 @@ export default function HelpFeedbackButton({
   const [category, setCategory] =
     useState<FeedbackCategory>("Tutor response issue");
   const [message, setMessage] = useState("");
+  const [errorMessage, setErrorMessage] = useState("Add a quick note, then try sending again.");
   const [status, setStatus] = useState<"idle" | "sending" | "sent" | "error">(
     "idle"
   );
@@ -58,6 +58,7 @@ export default function HelpFeedbackButton({
     const trimmedMessage = message.trim();
 
     if (!trimmedMessage) {
+      setErrorMessage("Add a quick note, then try sending again.");
       setStatus("error");
       return;
     }
@@ -68,6 +69,11 @@ export default function HelpFeedbackButton({
       const {
         data: { session },
       } = await supabase.auth.getSession();
+      if (!session?.access_token || session.user.is_anonymous) {
+        setErrorMessage("Sign in to send feedback.");
+        setStatus("error");
+        return;
+      }
       const response = await fetch("/api/feedback", {
         method: "POST",
         headers: {
@@ -79,26 +85,20 @@ export default function HelpFeedbackButton({
         body: JSON.stringify({
           category,
           message: trimmedMessage,
-          pageUrl: window.location.href,
-          context,
-          browser: {
-            userAgent: window.navigator.userAgent,
-            language: window.navigator.language,
-            viewport: {
-              width: window.innerWidth,
-              height: window.innerHeight,
-            },
-          },
+          pageUrl: window.location.pathname,
         }),
       });
 
       if (!response.ok) {
-        throw new Error("Feedback failed");
+        setErrorMessage(response.status === 429 ? "Daily feedback limit reached. Try again tomorrow." : response.status === 401 ? "Sign in to send feedback." : "Could not send feedback. Try again later.");
+        setStatus("error");
+        return;
       }
 
       setStatus("sent");
       setMessage("");
     } catch {
+      setErrorMessage("Could not send feedback. Try again later.");
       setStatus("error");
     }
   }
@@ -149,8 +149,7 @@ export default function HelpFeedbackButton({
                   Found something confusing?
                 </p>
                 <p className="mt-1 text-sm leading-6 text-slate-500">
-                  Tell us what felt off. StepWise quietly includes recent
-                  session context so the team can understand what happened.
+                  Tell us what felt off. Sign in to share feedback with the team.
                 </p>
               </div>
 
@@ -191,14 +190,14 @@ export default function HelpFeedbackButton({
                   if (status === "error") setStatus("idle");
                 }}
                 rows={5}
+                maxLength={2000}
                 placeholder="The tutor got confused here, the screenshot was read wrong, or I have an idea..."
                 className="mt-2 w-full resize-none rounded-2xl border border-slate-200 px-4 py-3 text-sm leading-6 text-slate-800 outline-none transition placeholder:text-slate-400 focus:border-cyan-300 focus:ring-4 focus:ring-cyan-50"
               />
             </label>
 
             <div className="mt-4 rounded-2xl bg-slate-50 px-4 py-3 text-xs leading-5 text-slate-500">
-              We include recent messages, the current problem, and basic browser
-              info when available. No extra setup needed.
+              Only your note, category, and general page are sent. Avoid including personal information.
             </div>
 
             {status === "sent" && (
@@ -209,7 +208,7 @@ export default function HelpFeedbackButton({
 
             {status === "error" && (
               <p className="mt-3 rounded-2xl bg-slate-50 px-4 py-3 text-sm leading-6 text-slate-600">
-                Add a quick note, then try sending again.
+                {errorMessage}
               </p>
             )}
 

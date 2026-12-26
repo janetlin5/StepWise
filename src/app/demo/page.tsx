@@ -15,8 +15,6 @@ import BrandLogo from "@/components/BrandLogo";
 import HelpFeedbackButton from "@/components/HelpFeedbackButton";
 import {
   createDefaultLearningProfile,
-  loadLearningProfile,
-  saveLearningProfile,
   updateLearningProfile,
 } from "@/lib/learningProfile";
 import type { LearningProfile, ProblemSource } from "@/lib/learningProfile";
@@ -163,7 +161,7 @@ type PracticeQueueItem = {
 };
 
 const DEMO_LIMIT = 5;
-const anonymousDemoUsageCookie = "stepwise_demo_usage";
+const anonymousDemoUsageCookie = "stepwise_trial_usage";
 
 const focusAreas = ["Problem setup", "Step-by-step reasoning", "Accuracy check"];
 
@@ -847,7 +845,7 @@ export default function DemoPage() {
   const tutorRequestLock = useRef(false);
   const [isSavingTutorResponse, setIsSavingTutorResponse] = useState(false);
   const [interruptedRequest, setInterruptedRequest] = useState<{
-    mode: HelpMode; studentMessage: string; options: PracticeOptions;
+    mode: HelpMode; studentMessage: string; options: PracticeOptions; requestId: string;
   } | null>(null);
   const [streamingMessageId, setStreamingMessageId] = useState<number | null>(null);
   const [thinkingLabel, setThinkingLabel] = useState(
@@ -855,7 +853,6 @@ export default function DemoPage() {
   );
   const [isLoggedIn, setIsLoggedIn] = useState(false);
   const [currentUserId, setCurrentUserId] = useState<string | null>(null);
-  const [profileSyncReady, setProfileSyncReady] = useState(false);
   const [serverLimitReached, setServerLimitReached] = useState(false);
   const [serverLimitMessage, setServerLimitMessage] = useState("");
   const [hintRequests, setHintRequests] = useState(0);
@@ -883,10 +880,6 @@ export default function DemoPage() {
     useState<ConfidenceLevel | null>(null);
 
   useEffect(() => {
-    setLearningProfile(loadLearningProfile());
-  }, []);
-
-  useEffect(() => {
     if (typeof window === "undefined") return;
 
     const params = new URLSearchParams(window.location.search);
@@ -897,39 +890,8 @@ export default function DemoPage() {
     }
   }, []);
 
-  useEffect(() => {
-    saveLearningProfile(learningProfile);
-
-    if (!currentUserId || !profileSyncReady) return;
-
-    const syncTimer = window.setTimeout(() => {
-      void supabase.from("learning_profiles").upsert(
-        {
-          user_id: currentUserId,
-          profile: learningProfile,
-          preferred_tutoring_style: learningProfile.preferredTutoringStyle,
-          pacing_preference: learningProfile.pacingPreference,
-          independence_level: learningProfile.independenceLevel,
-          hint_detail_preference:
-            learningProfile.hintUsageFrequency === "high"
-              ? "more scaffolded"
-              : learningProfile.independenceLevel === "mostly_independent"
-                ? "concise"
-                : "balanced",
-          confidence_by_topic: learningProfile.confidenceByTopic,
-          recently_practiced_topics: learningProfile.recentConcepts.slice(0, 8),
-          evidence_count:
-            learningProfile.problemHistory.length +
-            learningProfile.tutoringStateHistory.length +
-            learningProfile.completedProblems,
-          updated_at: new Date().toISOString(),
-        },
-        { onConflict: "user_id" }
-      );
-    }, 500);
-
-    return () => window.clearTimeout(syncTimer);
-  }, [learningProfile, currentUserId, profileSyncReady]);
+  // Account learning profiles are server-owned. Local adaptation stays in memory
+  // and is never uploaded as a database record or shared across accounts.
 
   useEffect(() => {
     return () => {
@@ -955,17 +917,15 @@ export default function DemoPage() {
       if (previousUser !== userId) {
         setServerLimitReached(false);
         setServerLimitMessage("");
+        setLearningProfile(createDefaultLearningProfile());
       }
       transcriptAuthRef.current = userId;
       setIsLoggedIn(Boolean(session?.access_token));
       setCurrentUserId(userId);
-      setProfileSyncReady(false);
       if (userId) {
         setAnonymousStorageReady(false);
         try { clearAnonymousTranscript(window.sessionStorage); } catch { /* Unavailable storage. */ }
-        void loadRemoteLearningProfile(userId).finally(() => {
-          if (active) setProfileSyncReady(true);
-        });
+        if (previousUser !== userId) void loadRemoteLearningProfile(userId, () => active && transcriptAuthRef.current === userId);
         const resumeSessionId = getSessionIdFromUrl();
         if (resumeSessionId) void loadConversation(resumeSessionId);
       } else {
@@ -1023,14 +983,14 @@ export default function DemoPage() {
     return new URLSearchParams(window.location.search).get("sessionId") ?? "";
   }
 
-  async function loadRemoteLearningProfile(userId: string) {
+  async function loadRemoteLearningProfile(userId: string, stillCurrent: () => boolean) {
     const { data } = await supabase
       .from("learning_profiles")
       .select("profile")
       .eq("user_id", userId)
       .maybeSingle();
 
-    if (data?.profile) {
+    if (stillCurrent() && data?.profile) {
       setLearningProfile({
         ...createDefaultLearningProfile(),
         ...(data.profile as Partial<LearningProfile>),
@@ -1948,12 +1908,14 @@ export default function DemoPage() {
     readingViewDataUrls: string[] = []
   ) {
     const authHeaders = await getAuthHeaders();
+    const requestId = crypto.randomUUID();
     const response = await fetchWithTimeout(
       "/api/analyze-homework",
       {
         method: "POST",
         headers: {
           "Content-Type": "application/json",
+          "Idempotency-Key": requestId,
           ...authHeaders,
         },
         body: JSON.stringify({
@@ -1966,7 +1928,7 @@ export default function DemoPage() {
           targetPrompt,
           cropRegion,
           sessionId,
-          learningProfile,
+          learningProfile: isLoggedIn ? undefined : learningProfile,
           conversationHistory: messages.map((message) => ({
             role: message.role,
             content: message.content,
@@ -1984,7 +1946,7 @@ export default function DemoPage() {
     }
     const data = (await response.json()) as HomeworkAnalysisResponse;
 
-    if (response.status === 403) {
+    if (response.status === 403 || response.status === 429) {
       if (!isLoggedIn && typeof data.used === "number") {
         setInteractions(Math.min(data.used, data.limit ?? DEMO_LIMIT));
       }
@@ -2490,7 +2452,8 @@ export default function DemoPage() {
   async function requestTutorHelp(
     mode: HelpMode,
     studentMessage: string,
-    options: PracticeOptions = {}
+    options: PracticeOptions = {},
+    requestId: string = crypto.randomUUID()
   ): Promise<boolean> {
     if (tutorRequestLock.current || isThinking || isTutorRequestPending || !canUseDemo()) return false;
 
@@ -2538,6 +2501,7 @@ export default function DemoPage() {
           method: "POST",
           headers: {
             "Content-Type": "application/json",
+            "Idempotency-Key": requestId,
             ...authHeaders,
           },
           body: JSON.stringify({
@@ -2548,7 +2512,7 @@ export default function DemoPage() {
             sessionId,
             worksheetContext: activeWorksheetContext,
             ...options,
-            learningProfile,
+            learningProfile: isLoggedIn ? undefined : learningProfile,
             tutoringSignals: {
               ...currentTutoringSignals,
               activeConfusionSignal:
@@ -2629,7 +2593,7 @@ export default function DemoPage() {
 
       const data = (await response.json()) as TutorHelpResponse;
 
-      if (response.status === 403) {
+      if (response.status === 403 || response.status === 429) {
         if (!isLoggedIn && typeof data.used === "number") {
           setInteractions(Math.min(data.used, data.limit ?? DEMO_LIMIT));
         }
@@ -2678,7 +2642,7 @@ export default function DemoPage() {
       return mode !== "generate_practice" || Boolean(data.currentProblem);
     } catch (error) {
       if (error instanceof TutorStreamError && !error.answerComplete) {
-        setInterruptedRequest({ mode, studentMessage, options });
+        setInterruptedRequest({ mode, studentMessage, options, requestId });
       }
       console.error(error);
       addMessage(
@@ -3468,7 +3432,7 @@ export default function DemoPage() {
                   {interruptedRequest && !isTutorRequestPending && !usageLimitReached && (
                     <div className="px-4 text-sm text-slate-600">
                       <button type="button" className="font-semibold text-cyan-700"
-                        onClick={() => void requestTutorHelp(interruptedRequest.mode, interruptedRequest.studentMessage, interruptedRequest.options)}>
+                        onClick={() => void requestTutorHelp(interruptedRequest.mode, interruptedRequest.studentMessage, interruptedRequest.options, interruptedRequest.requestId)}>
                         Send again
                       </button>
                       {!isLoggedIn && <p>This starts a new response and uses another demo turn.</p>}

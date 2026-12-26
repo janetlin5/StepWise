@@ -105,47 +105,29 @@ export default function AssignmentDetailPage() {
 
     setIsAdding(true);
 
-    const {
-      data: { user },
-      error: userError,
-    } = await supabase.auth.getUser();
-
-    if (userError || !user) {
-      setMessage("You must be logged in to add a problem.");
+    try {
+      const { data: { session } } = await supabase.auth.getSession();
+      if (!session) { setMessage("You must be logged in to add a problem."); return; }
+      const response = await fetch("/api/assignments", {
+        method: "POST",
+        headers: { "Content-Type": "application/json", Authorization: "Bearer " + session.access_token },
+        body: JSON.stringify({ action: "addProblem", assignmentId, question: trimmedQuestion, attempt: trimmedAttempt }),
+      });
+      const result = await response.json();
+      if (!response.ok) { setMessage(result.error || "Could not save problem."); return; }
+      setProblems((currentProblems) => [...currentProblems, result.data]);
+      setQuestion("");
+      setAttempt("");
+      setMessage("Problem added.");
+    } catch {
+      setMessage("Could not save problem. Please retry.");
+    } finally {
       setIsAdding(false);
-      return;
     }
-
-    const { data, error } = await supabase
-      .from("assignment_problems")
-      .insert({
-        user_id: user.id,
-        assignment_id: assignmentId,
-        question: trimmedQuestion,
-        attempt: trimmedAttempt || null,
-      })
-      .select("id, user_id, assignment_id, question, attempt, created_at")
-      .single();
-
-    if (error) {
-      setMessage(
-        error.code === "23505"
-          ? "That problem is already saved. StepWise keeps assignment problems unique."
-          : error.message
-      );
-      setIsAdding(false);
-      return;
-    }
-
-    setProblems((currentProblems) => [...currentProblems, data]);
-    setQuestion("");
-    setAttempt("");
-    setMessage("Problem added.");
-    setIsAdding(false);
   }
 
   function normalizeProblemText(text: string) {
-    return text.toLowerCase().trim().replace(/\s+/g, " ");
+    return text.replace(/^ +| +$/g, "");
   }
 
   function formatDate(date: string | null) {

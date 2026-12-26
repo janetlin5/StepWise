@@ -1,8 +1,17 @@
 import type { NextConfig } from "next";
+import { deploymentMode, serverSupabaseConfig } from "./src/lib/deploymentIsolation";
 
 const isDevelopment = process.env.NODE_ENV === "development";
+const mode = deploymentMode(process.env);
+const config = mode === "local" && !process.env.NEXT_PUBLIC_SUPABASE_URL
+  ? null : serverSupabaseConfig(mode, process.env.NEXT_PUBLIC_SUPABASE_URL,
+    process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY, process.env.SUPABASE_SERVICE_ROLE_KEY);
+const connectSrc = config
+  ? `connect-src 'self' ${config.url} ${config.url.replace(/^http/, "ws")}`
+  : "connect-src 'self'";
 
 const nextConfig: NextConfig = {
+  env: { NEXT_PUBLIC_STEPWISE_DEPLOYMENT: mode },
   devIndicators: {
     position: "top-right",
   },
@@ -36,7 +45,7 @@ const nextConfig: NextConfig = {
               "style-src 'self' 'unsafe-inline'",
               "img-src 'self' data: blob:",
               "font-src 'self' data:",
-              "connect-src 'self' https://*.supabase.co wss://*.supabase.co",
+              connectSrc,
               "frame-ancestors 'self'",
               "object-src 'none'",
               "base-uri 'self'",

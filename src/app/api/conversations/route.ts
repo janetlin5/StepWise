@@ -1,3 +1,4 @@
+import { preflightRequest, admitVerifiedAccount } from "@/lib/requestAdmission";
 import { ApiInputError, readJsonObject } from "@/lib/apiSecurity";
 import { NextResponse } from "next/server";
 import {
@@ -7,6 +8,8 @@ import {
 } from "@/lib/usageLimits";
 import { isAllowedRequestOrigin } from "@/lib/apiSecurity";
 
+export const dynamic = "force-dynamic";
+const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 type UpdateConversationRequest = {
   sessionId?: string;
   status?: "active" | "completed" | "abandoned";
@@ -38,11 +41,17 @@ type ConversationMessageRow = {
 };
 
 export async function GET(request: Request) {
+  const admission = preflightRequest(request, "conversation-read");
+  if (admission) return admission;
   try {
     const accessToken = getBearerToken(request);
     const user = await getAuthenticatedUser(accessToken);
+    if (user && !user.is_anonymous) {
+      const accountAdmission = admitVerifiedAccount("conversation-read", user.id);
+      if (accountAdmission) return accountAdmission;
+    }
 
-    if (!user) {
+    if (!user || user.is_anonymous) {
       return NextResponse.json(
         {
           message:
@@ -57,6 +66,7 @@ export async function GET(request: Request) {
     const sessionId = searchParams.get("sessionId");
 
     if (sessionId) {
+      if (!uuid.test(sessionId)) return NextResponse.json({message:'Invalid session.'},{status:400});
       const { data: session, error: sessionError } = await loadSession(
         supabase,
         user.id,
@@ -67,10 +77,11 @@ export async function GET(request: Request) {
         .select("id, role, content, metadata, created_at")
         .eq("session_id", sessionId)
         .eq("user_id", user.id)
-        .order("created_at", { ascending: true });
+        .order("created_at", { ascending: false })
+        .limit(200);
 
       if (sessionError) {
-        console.error("Conversation load error:", sessionError);
+        console.warn("Conversation load error:");
 
         return NextResponse.json(
           {
@@ -82,10 +93,7 @@ export async function GET(request: Request) {
       }
 
       if (messagesError) {
-        console.warn(
-          "Conversation messages unavailable; loading session without saved turns:",
-          messagesError
-        );
+        console.warn("Conversation messages unavailable; loading session without saved turns:");
       }
 
       if (!session) {
@@ -102,14 +110,14 @@ export async function GET(request: Request) {
         messages:
           messagesError || !(messages ?? []).length
             ? getFallbackMessages(session)
-            : messages ?? [],
-      });
+            : [...(messages ?? [])].reverse(),
+      },{headers:{"Cache-Control":"private, no-store"}});
     }
 
     const { data, error } = await loadSessionList(supabase, user.id);
 
     if (error) {
-      console.error("Conversation list error:", error);
+      console.warn("Conversation list error:");
 
       return NextResponse.json(
         {
@@ -122,9 +130,9 @@ export async function GET(request: Request) {
 
     return NextResponse.json({
       conversations: (data ?? []).map(normalizeSessionRow),
-    });
+    },{headers:{"Cache-Control":"private, no-store"}});
   } catch (error) {
-    console.error("Conversations API error:", error);
+    console.warn("Conversations API error:");
 
     return NextResponse.json(
       {
@@ -152,7 +160,7 @@ async function loadSession(
 
   if (!fullQuery.error) return fullQuery;
 
-  console.warn("Conversation session full select failed, using fallback:", fullQuery.error);
+  console.warn("Conversation session full select failed, using fallback:");
 
   const fallbackQuery = await supabase
     .from("learning_sessions")
@@ -186,7 +194,7 @@ async function loadSessionList(
 
   if (!fullQuery.error) return fullQuery;
 
-  console.warn("Conversation list full select failed, using fallback:", fullQuery.error);
+  console.warn("Conversation list full select failed, using fallback:");
 
   const fallbackQuery = await supabase
     .from("learning_sessions")
@@ -254,7 +262,7 @@ function getMessageArray(value: unknown) {
       content: message.content.trim(),
     }));
 
-  return messages.length ? messages : null;
+  return messages.length ? messages.slice(-200) : null;
 }
 
 function toPlainObject(value: unknown) {
@@ -264,6 +272,8 @@ function toPlainObject(value: unknown) {
 }
 
 export async function PATCH(request: Request) {
+  const admission = preflightRequest(request, "conversation-write");
+  if (admission) return admission;
   try {
     // Session-status updates are state-changing, so they get the same
     // same-origin check as the other mutation routes. (GET is a Bearer-authed
@@ -280,8 +290,12 @@ export async function PATCH(request: Request) {
 
     const accessToken = getBearerToken(request);
     const user = await getAuthenticatedUser(accessToken);
+    if (user && !user.is_anonymous) {
+      const accountAdmission = admitVerifiedAccount("conversation-write", user.id);
+      if (accountAdmission) return accountAdmission;
+    }
 
-    if (!user) {
+    if (!user || user.is_anonymous) {
       return NextResponse.json(
         {
           message: "Sign in to update tutoring sessions.",
@@ -294,7 +308,7 @@ export async function PATCH(request: Request) {
     const sessionId = body.sessionId?.trim();
     const status = body.status;
 
-    if (!sessionId || !status) {
+    if (!sessionId || !uuid.test(sessionId) || !status) {
       return NextResponse.json(
         {
           message: "Choose a tutoring session to update.",
@@ -313,35 +327,10 @@ export async function PATCH(request: Request) {
     }
 
     const supabase = createSupabaseServerClient(accessToken);
-    const now = new Date().toISOString();
-    const [{ error: learningSessionError }, { error: sessionError }] =
-      await Promise.all([
-        supabase
-          .from("learning_sessions")
-          .update({
-            status,
-            ended_at: status === "active" ? null : now,
-            completed_at: status === "completed" ? now : null,
-            updated_at: now,
-          })
-          .eq("id", sessionId)
-          .eq("user_id", user.id),
-        supabase
-          .from("sessions")
-          .update({
-            completion_status: status,
-            updated_at: now,
-          })
-          .eq("id", sessionId)
-          .eq("user_id", user.id),
-      ]);
-
-    if (learningSessionError || sessionError) {
-      console.error(
-        "Conversation status update error:",
-        learningSessionError || sessionError
-      );
-
+    const {data,error}=await supabase.rpc("stepwise_update_session_status",{p_user_id:user.id,p_session_id:sessionId,p_status:status});
+    if (!error && data?.decision==="not_found") return NextResponse.json({message:"Session not found."},{status:404});
+    if (error || data?.decision!=="updated") {
+      console.error("Conversation status update failed");
       return NextResponse.json(
         {
           message:
@@ -361,7 +350,7 @@ export async function PATCH(request: Request) {
     if (error instanceof ApiInputError) {
       return NextResponse.json({ message: error.message }, { status: error.status });
     }
-    console.error("Conversation update API error:", error);
+    console.warn("Conversation update API error:");
 
     return NextResponse.json(
       {

@@ -1,3 +1,7 @@
+import { preflightRequest, admitVerifiedAccount } from "@/lib/requestAdmission";
+import { paidAiAllowed } from "@/lib/deploymentIsolation";
+import { prepareAnonymousUsage, trialIdentity, type TrialIdentity } from "@/lib/anonymousUsage";
+import { AtomicUsageError, prepareAtomicUsage, type AtomicUsageScope } from "@/lib/atomicUsage";
 import { authorizeSession } from "@/lib/sessionOwnership";
 import { ApiInputError, readJsonObject, requireTextWithinLimit, validateLearningProfile, sanitizeTutoringSignals } from "@/lib/apiSecurity";
 import { evaluateEquationAnswer } from "@/lib/equationGrading";
@@ -8,15 +12,9 @@ import OpenAI from "openai";
 import { NextResponse } from "next/server";
 import type { LearningProfile } from "@/lib/learningProfile";
 import {
-  addAnonymousDemoUsageCookie,
-  checkAnonymousDemoUsage,
-} from "@/lib/anonymousDemoLimit";
-import {
-  checkUsageLimit,
   createSupabaseServerClient,
   getAuthenticatedUser,
   getBearerToken,
-  recordUsageEvent,
 } from "@/lib/usageLimits";
 import {
   ensureLearningSession,
@@ -344,9 +342,14 @@ function getAdaptiveGuidance({
 }
 
 export async function POST(request: Request) {
+  const admission = preflightRequest(request, "demo-help");
+  if (admission) return admission;
   const requestId = crypto.randomUUID();
   const startedAt = performance.now();
   let previousMark = startedAt;
+  let usageScope: AtomicUsageScope | undefined;
+  let guestIdentity: TrialIdentity | undefined;
+  const guestResponse = <T extends NextResponse>(response:T,used:number) => guestIdentity!.attach(response,used);
   const mark = (stage: string) => {
     const now = performance.now();
     console.info("Tutor timing", {
@@ -434,6 +437,10 @@ export async function POST(request: Request) {
       });
     }
 
+    if (!paidAiAllowed(process.env)) {
+      return NextResponse.json({ message: "Paid AI is disabled in Preview." }, { status: 503 });
+    }
+
     if (!process.env.OPENAI_API_KEY) {
       return NextResponse.json(
         {
@@ -444,13 +451,13 @@ export async function POST(request: Request) {
       );
     }
 
-    const openai = new OpenAI({
-      apiKey: process.env.OPENAI_API_KEY,
-      timeout: 45000,
-      maxRetries: 0,
-    });
     const accessToken = getBearerToken(request);
+    if (request.headers.has('authorization') && !accessToken) return NextResponse.json({message:'Please sign in with a valid account.'},{status:401});
     const user = await getAuthenticatedUser(accessToken);
+    if (user && !user.is_anonymous) {
+      const accountAdmission = admitVerifiedAccount("demo-help", user.id);
+      if (accountAdmission) return accountAdmission;
+    }
     mark("authentication");
     const hintLevel = typeof body.hintLevel === "string" && Object.hasOwn(hintInstructions, body.hintLevel)
       ? body.hintLevel
@@ -464,55 +471,17 @@ export async function POST(request: Request) {
     const practiceType =
       truncateText(body.practiceType?.trim() ?? "", MAX_PRACTICE_FIELD_CHARS) ||
       "Warm-Up Practice";
-    let learningProfile: Partial<LearningProfile> = body.learningProfile ?? {};
+    // Never accept a client-supplied account profile as authoritative.
+    let learningProfile: Partial<LearningProfile> = user ? {} : body.learningProfile ?? {};
     const tutoringSignals = sanitizeTutoringSignals(body.tutoringSignals) as TutoringSignals;
+    let accountMemoryRetrieved = false;
     let persistentMemorySummary =
       "No persistent account memory available for this request.";
     let activeSessionId = body.sessionId;
     let worksheetContext = normalizeWorksheetContext(body.worksheetContext);
-    const preliminaryIntent = routeTutorIntent({
-      requestedMode,
-      studentMessage,
-      tutoringSignals,
-      worksheetContext,
-      referencedWorksheetProblem: null,
-      hasProblemContext: Boolean(currentProblemField || problemField),
-    });
-    const eventType: UsageEventType =
-      preliminaryIntent.mode === "practice" ? "practice_generation" : "ai_message";
-
-    const anonymousUsage = user ? null : checkAnonymousDemoUsage(request);
-
-    if (user) {
-      const usageCheck = await checkUsageLimit({
-        userId: user.id,
-        eventType,
-        accessToken,
-      });
-
-      if (!usageCheck.allowed) {
-        return NextResponse.json(
-          {
-            message:
-              usageCheck.message ||
-              "You've reached today's free tutoring limit. Come back later or create an account to keep learning.",
-            used: usageCheck.used,
-            limit: usageCheck.limit,
-            resetAt: usageCheck.resetAt,
-          },
-          { status: 403 }
-        );
-      }
-    } else if (anonymousUsage && !anonymousUsage.allowed) {
-      return NextResponse.json(
-        {
-          message: anonymousUsage.message,
-          used: anonymousUsage.used,
-          limit: anonymousUsage.limit,
-        },
-        { status: 403 }
-      );
-    }
+    
+    if ((accessToken && !user) || user?.is_anonymous) return NextResponse.json({ message: "Please sign in with a valid account." }, { status: 401 });
+    if (!user) guestIdentity=trialIdentity(request);
 
     if (user) {
       activeSessionId = await authorizeSession(createSupabaseServerClient(accessToken), activeSessionId, user.id);
@@ -531,7 +500,7 @@ export async function POST(request: Request) {
 
         worksheetContext = getStoredWorksheetContext(session);
       } catch (error) {
-        console.error("Worksheet context load error:", error);
+        console.error("Worksheet context load error:");
       }
     }
 
@@ -554,6 +523,11 @@ export async function POST(request: Request) {
       ),
     });
     const mode = routedIntent.effectiveMode;
+    const eventType: UsageEventType = mode === "generate_practice" ? "practice_generation" : "ai_message";
+    usageScope = user ? await prepareAtomicUsage({request,userId:user.id,eventType,payload:body,
+      models:[process.env.OPENAI_MODEL ?? "gpt-4.1-mini"],maxCalls:3,maxOutputTokens:700}) : await prepareAnonymousUsage({identity:guestIdentity!,request,eventType,payload:body,maxCalls:3,maxOutputTokens:500});
+    const anonymousUsage=guestIdentity?{get used(){return usageScope!.used!;},limit:5}:null;
+    const openai = usageScope.meter(new OpenAI({apiKey:process.env.OPENAI_API_KEY,timeout:45000,maxRetries:0}));
     let problem =
       referencedWorksheetProblem?.extractedText ||
       currentProblemField ||
@@ -583,7 +557,7 @@ export async function POST(request: Request) {
         }).then(
           (session) => ({ ok: true as const, sessionId: session.sessionId }),
           (error: unknown) => {
-            console.error("Learning session start error:", error);
+            console.error("Learning session start error:");
             return { ok: false as const };
           }
         ),
@@ -596,7 +570,7 @@ export async function POST(request: Request) {
         }).then(
           (retrievedMemory) => ({ ok: true as const, retrievedMemory }),
           (error: unknown) => {
-            console.error("Learning memory retrieval error:", error);
+            console.error("Learning memory retrieval error:");
             return { ok: false as const };
           }
         ),
@@ -607,6 +581,7 @@ export async function POST(request: Request) {
       }
 
       if (memoryOutcome.ok) {
+        accountMemoryRetrieved = true;
         learningProfile = memoryOutcome.retrievedMemory.profile;
         persistentMemorySummary = memoryOutcome.retrievedMemory.promptSummary;
       } else {
@@ -662,18 +637,8 @@ export async function POST(request: Request) {
     const persistTutorResponse = async (finalMessage: string) => {
       if (!user) return;
       let saved = true;
-      // Usage can save independently; memory and thread writes stay ordered
-      // because they both update session metadata.
-      const usageWrite = recordUsageEvent({
-        userId: user.id,
-        eventType,
-        accessToken,
-      }).catch((error: unknown) => {
-        saved = false;
-        console.error("Usage event save error:", error);
-      });
-
-      const memoryWrite = recordLearningMemoryEvent({
+      // Usage is settled before persistence; only learning and thread writes remain.
+      const memoryWrite = (accountMemoryRetrieved ? recordLearningMemoryEvent({
         userId: user.id,
         accessToken,
         sessionId: activeSessionId!,
@@ -687,9 +652,9 @@ export async function POST(request: Request) {
         tutoringState: evaluatedCompletion ? "COMPLETION" : "GUIDED",
         mistakePatterns,
         conversationHistory,
-      }).catch((error: unknown) => {
+      }) : Promise.resolve()).catch((error: unknown) => {
         saved = false;
-        console.error("Learning memory save error:", error);
+        console.error("Learning memory save error:");
       });
 
       const conversationWrite = (async () => {
@@ -792,15 +757,15 @@ export async function POST(request: Request) {
 
           if (threadUpdateError) {
             saved = false;
-            console.error("Conversation thread fallback save error:", threadUpdateError);
+            console.error("Conversation thread fallback save error:");
           }
         } catch (error) {
           saved = false;
-          console.error("Conversation message save error:", error);
+          console.error("Conversation message save error:");
         }
       })();
 
-      await Promise.allSettled([usageWrite, memoryWrite, conversationWrite]);
+      await Promise.allSettled([memoryWrite, conversationWrite]);
       mark("persistence");
       if (!saved) throw new Error("Tutor response persistence failed");
     };
@@ -828,12 +793,13 @@ export async function POST(request: Request) {
       }
       problem = requireTextWithinLimit(practice.currentProblem.trim(), 4000);
       const message = `${problem}\n\n${requireTextWithinLimit(practice.firstStepQuestion.trim(), 1000)}`;
+      await usageScope.finish();
       await persistTutorResponse(message).catch(() => {});
       const practiceResponse = NextResponse.json({
         message, currentProblem: problem, sessionId: activeSessionId,
-        anonymousUsage: anonymousUsage ? { used: anonymousUsage.used + 1, limit: anonymousUsage.limit } : undefined,
+        anonymousUsage: anonymousUsage ? { used: anonymousUsage.used, limit: anonymousUsage.limit } : undefined,
       });
-      return anonymousUsage ? addAnonymousDemoUsageCookie(practiceResponse, anonymousUsage.used + 1) : practiceResponse;
+      return anonymousUsage ? guestResponse(practiceResponse, anonymousUsage.used) : practiceResponse;
     }
 
     if (answerCheckIntent) {
@@ -865,6 +831,7 @@ export async function POST(request: Request) {
       mark("answer_evaluation");
       // Preserve the evaluated answer even if saving fails, as on the
       // original JSON path. Streaming reports save failures separately.
+      await usageScope.finish();
       await persistTutorResponse(message).catch(() => {});
       const answerResponseBody = {
         message,
@@ -872,16 +839,16 @@ export async function POST(request: Request) {
         sessionId: activeSessionId,
         anonymousUsage: anonymousUsage
           ? {
-              used: anonymousUsage.used + 1,
+              used: anonymousUsage.used,
               limit: anonymousUsage.limit,
             }
           : undefined,
       };
       const answerResponse = NextResponse.json(answerResponseBody);
       if (anonymousUsage) {
-        return addAnonymousDemoUsageCookie(
+        return guestResponse(
           answerResponse,
-          anonymousUsage.used + 1
+          anonymousUsage.used
         );
       }
       return answerResponse;
@@ -959,12 +926,13 @@ ${studentMessage}
 
       const tutorStream = createTutorStream({
         generate,
-        persist: persistTutorResponse,
+        persist: async (message) => { await usageScope!.finish(); await persistTutorResponse(message); },
+        onFinally: () => usageScope!.finish(),
         meta: {
           requestId,
           sessionId: activeSessionId,
           anonymousUsage: anonymousUsage
-            ? { used: anonymousUsage.used + 1, limit: anonymousUsage.limit }
+            ? { used: anonymousUsage.used, limit: anonymousUsage.limit }
             : undefined,
         },
         onStage: mark,
@@ -979,27 +947,33 @@ ${studentMessage}
         },
       });
       if (anonymousUsage) {
-        return addAnonymousDemoUsageCookie(
+        return guestResponse(
           streamResponse,
-          anonymousUsage.used + 1
+          anonymousUsage.used
         );
       }
       return streamResponse;
     }
 
   } catch (error) {
+    if (usageScope) await usageScope.finish().catch(() => {});
     if (error instanceof ApiInputError) {
       return NextResponse.json({ message: error.message }, { status: error.status });
     }
-    console.error("Demo help API error:", error);
+    if (error instanceof AtomicUsageError) {
+      const response=NextResponse.json({message:error.message,...(guestIdentity && error.status===429?{used:5,limit:5,anonymousUsage:{used:5,limit:5}}:{})},{status:error.status});
+      return guestIdentity?guestIdentity.attach(response,error.status===429?5:usageScope?.used):response;
+    }
+    console.error("Demo help API error:");
 
-    return NextResponse.json(
+    const failedResponse = NextResponse.json(
       {
         message:
           "I hit a temporary issue while generating the explanation. Try sending the message again.",
       },
       { status: 500 }
     );
+    return guestIdentity?guestIdentity.attach(failedResponse,usageScope?.used):failedResponse;
   }
 }
 

@@ -1,5 +1,5 @@
 import type { createSupabaseServerClient } from "@/lib/usageLimits";
-import { ApiInputError } from "@/lib/apiSecurity";
+import { ApiInputError, isWriteLimitError } from "@/lib/apiSecurity";
 
 type Client = ReturnType<typeof createSupabaseServerClient>;
 type SessionTable = "learning_sessions" | "sessions";
@@ -29,6 +29,7 @@ export async function authorizeSession(client: Client, provided: string | undefi
       { id, user_id: userId },
       { onConflict: "id", ignoreDuplicates: true }
     );
+    if (isWriteLimitError(error)) throw new ApiInputError("Daily session limit reached. Try again tomorrow.", 429);
     if (error) throw new ApiInputError("Unable to start this session. Please try again.", 503);
   }
   const reserved = await Promise.all(tables.map((table) => owner(client, table, id)));

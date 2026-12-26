@@ -1,3 +1,7 @@
+import { preflightRequest, admitVerifiedAccount } from "@/lib/requestAdmission";
+import { paidAiAllowed } from "@/lib/deploymentIsolation";
+import { prepareAnonymousUsage, trialIdentity, type TrialIdentity } from "@/lib/anonymousUsage";
+import { AtomicUsageError, prepareAtomicUsage, type AtomicUsageScope } from "@/lib/atomicUsage";
 import { authorizeSession, updateOwnedSession } from "@/lib/sessionOwnership";
 import { ApiInputError, readJsonObject, requireTextWithinLimit, validateLearningProfile } from "@/lib/apiSecurity";
 import { evaluateEquationAnswer, submittedEquation, equationTarget } from "@/lib/equationGrading";
@@ -7,15 +11,9 @@ import OpenAI from "openai";
 import { NextResponse } from "next/server";
 import type { LearningProfile } from "@/lib/learningProfile";
 import {
-  addAnonymousDemoUsageCookie,
-  checkAnonymousDemoUsage,
-} from "@/lib/anonymousDemoLimit";
-import {
-  checkUsageLimit,
   createSupabaseServerClient,
   getAuthenticatedUser,
   getBearerToken,
-  recordUsageEvent,
 } from "@/lib/usageLimits";
 import {
   isAllowedRequestOrigin,
@@ -225,9 +223,14 @@ JSON shape:
 `;
 
 export async function POST(request: Request) {
+  const admission = preflightRequest(request, "analyze-homework");
+  if (admission) return admission;
   const requestId = crypto.randomUUID();
   const startedAt = performance.now();
   let previousMark = startedAt;
+  let usageScope: AtomicUsageScope | undefined;
+  let guestIdentity: TrialIdentity | undefined;
+  const guestResponse = <T extends NextResponse>(response:T,used:number) => guestIdentity!.attach(response,used);
   const mark = (stage: string) => {
     const now = performance.now();
     console.info("Homework analysis timing", {
@@ -247,6 +250,10 @@ export async function POST(request: Request) {
         },
         { status: 403 }
       );
+    }
+
+    if (!paidAiAllowed(process.env)) {
+      return NextResponse.json({ message: "Paid AI is disabled in Preview." }, { status: 503 });
     }
 
     if (!process.env.OPENAI_API_KEY) {
@@ -293,7 +300,6 @@ export async function POST(request: Request) {
       MAX_TARGET_PROMPT_CHARS
     );
     const cropRegion = sanitizeCropRegion(body.cropRegion);
-    const learningProfile = body.learningProfile;
     // Same runtime role validation as demo-help: injected system entries
     // must never reach the model.
     const conversationHistory = sanitizeConversationHistory(body.conversationHistory);
@@ -304,8 +310,15 @@ export async function POST(request: Request) {
     const exactCheck = coordinateCheck || equationCheck;
     const visionTargetPrompt = equationCheck ? equationTarget(targetPrompt) : coordinateCheck ? coordinateTarget(targetPrompt) : targetPrompt;
     const accessToken = getBearerToken(request);
+    if (request.headers.has('authorization') && !accessToken) return NextResponse.json({message:'Please sign in with a valid account.'},{status:401});
     const user = await getAuthenticatedUser(accessToken);
-    const anonymousUsage = user ? null : checkAnonymousDemoUsage(request);
+    if (user && !user.is_anonymous) {
+      const accountAdmission = admitVerifiedAccount("analyze-homework", user.id);
+      if (accountAdmission) return accountAdmission;
+    }
+    // Account profile data is not accepted from the browser.
+    const learningProfile = user ? undefined : body.learningProfile;
+    
 
 
     if (!fileType.startsWith("image/")) {
@@ -321,47 +334,18 @@ export async function POST(request: Request) {
       });
     }
 
-    if (user) {
-      const usageCheck = await checkUsageLimit({
-        userId: user.id,
-        eventType: "upload_analysis",
-        accessToken,
-      });
-
-      if (!usageCheck.allowed) {
-        return NextResponse.json(
-          {
-            message:
-              usageCheck.message ||
-              "You've reached today's free homework upload limit. Come back later or create an account to keep learning.",
-            used: usageCheck.used,
-            limit: usageCheck.limit,
-            resetAt: usageCheck.resetAt,
-          },
-          { status: 403 }
-        );
-      }
-    } else if (anonymousUsage && !anonymousUsage.allowed) {
-      return NextResponse.json(
-        {
-          message: anonymousUsage.message,
-          used: anonymousUsage.used,
-          limit: anonymousUsage.limit,
-        },
-        { status: 403 }
-      );
-    }
-
+    if ((accessToken && !user) || user?.is_anonymous) return NextResponse.json({ message: "Please sign in with a valid account." }, { status: 401 });
+    if (!user) guestIdentity=trialIdentity(request);
     mark("authentication_and_usage");
     if (user) {
       sessionId = await authorizeSession(createSupabaseServerClient(accessToken), sessionId, user.id);
     }
 
-    const openai = new OpenAI({
-      apiKey: process.env.OPENAI_API_KEY,
-      timeout: 45000,
-      maxRetries: 0,
-    });
+    const visionModel = process.env.OPENAI_VISION_MODEL ?? process.env.OPENAI_MODEL ?? "gpt-4.1";
+    usageScope = user ? await prepareAtomicUsage({request,userId:user.id,eventType:"upload_analysis",payload:body,
+      models:[...new Set([visionModel,process.env.OPENAI_MODEL ?? "gpt-4.1-mini"])],maxCalls:2,maxOutputTokens:3000}) : await prepareAnonymousUsage({identity:guestIdentity!,request,eventType:"upload_analysis",payload:body,maxCalls:2,maxOutputTokens:1500});
+    const anonymousUsage=guestIdentity?{get used(){return usageScope!.used!;},limit:5}:null;
+    const openai = usageScope.meter(new OpenAI({apiKey:process.env.OPENAI_API_KEY,timeout:45000,maxRetries:0}));
 
     const completion = await openai.chat.completions.create({
       model:
@@ -443,6 +427,7 @@ ${exactCheck ? "Extract the original problem only. Do not solve or evaluate answ
         },
       ],
       temperature: 0.25,
+      max_completion_tokens: 3000,
       response_format: { type: "json_object" },
     });
 
@@ -463,13 +448,8 @@ ${exactCheck ? "Extract the original problem only. Do not solve or evaluate answ
       analysis.message = buildAnswerEvaluationMessage(analysis.answerEvaluation, { includeExplanation: true });
     }
 
+    await usageScope.finish();
     if (user) {
-      await recordUsageEvent({
-        userId: user.id,
-        eventType: "upload_analysis",
-        accessToken,
-      });
-
       try {
         await persistWorksheetContext({
           accessToken,
@@ -483,7 +463,7 @@ ${exactCheck ? "Extract the original problem only. Do not solve or evaluate answ
           mode,
         });
       } catch (error) {
-        console.error("Worksheet context save error:", error);
+        console.error("Worksheet context save error:");
       }
     }
 
@@ -493,27 +473,32 @@ ${exactCheck ? "Extract the original problem only. Do not solve or evaluate answ
       sessionId,
       anonymousUsage: anonymousUsage
         ? {
-            used: anonymousUsage.used + 1,
+            used: anonymousUsage.used,
             limit: anonymousUsage.limit,
           }
         : undefined,
     });
 
     if (anonymousUsage) {
-      return addAnonymousDemoUsageCookie(response, anonymousUsage.used + 1);
+      return guestResponse(response, anonymousUsage.used);
     }
 
     return response;
   } catch (error) {
+    if (usageScope) await usageScope.finish().catch(() => {});
     if (error instanceof ApiInputError) {
       return NextResponse.json({ message: error.message }, { status: error.status });
+    }
+    if (error instanceof AtomicUsageError) {
+      const response=NextResponse.json({message:error.message,...(guestIdentity && error.status===429?{used:5,limit:5,anonymousUsage:{used:5,limit:5}}:{})},{status:error.status});
+      return guestIdentity?guestIdentity.attach(response,error.status===429?5:usageScope?.used):response;
     }
     mark("failed");
     const timeout = error instanceof OpenAI.APIConnectionTimeoutError;
     const invalidResponse = error instanceof HomeworkAnalysisResponseError;
     const status = error instanceof OpenAI.APIError ? error.status : undefined;
     console.error("Homework analysis failed", { requestId, timeout, status });
-    return NextResponse.json(
+    const failedResponse = NextResponse.json(
       {
         message: invalidResponse
           ? "I couldn’t process the image analysis response. Please try the upload again."
@@ -527,6 +512,7 @@ ${exactCheck ? "Extract the original problem only. Do not solve or evaluate answ
       },
       { status: timeout ? 504 : status === 429 ? 503 : 502 }
     );
+    return guestIdentity?guestIdentity.attach(failedResponse,usageScope?.used):failedResponse;
   }
 }
 
