@@ -19,7 +19,7 @@ function harness(model, options = {}) {
       if (id === 'openai') return { default: class { chat = { completions: { create: async input => ({...await model(input),model:input.model,usage:{prompt_tokens:20,completion_tokens:10}}) } }; } };
       if (id === '@/lib/atomicUsage') {
         const actual=load('src/lib/atomicUsage.ts');
-        return {...actual,prepareAtomicUsage: async ({models,maxCalls,maxOutputTokens})=>actual.beginUsageScope({maxCalls,maxOutputTokens,policy:{version:'mock',approvalHash:"\\xabababababababababababababababababababababababababababababababab",models:Object.fromEntries(models.map(name=>[name,{maxInputTokens:10000,inputMicrousdPerMillion:1000000,cachedInputMicrousdPerMillion:1000000,outputMicrousdPerMillion:1000000,responseModels:[name]}]))},rpc:async({p_action})=>({decision:({reserve:options.reserveDecision??'reserved',dispatch:'authorized',record:'recorded',complete:'completed',release:'released',uncertain:'uncertain'})[p_action]})})};
+        return {...actual,prepareAtomicUsage: async ({models,maxCalls,maxOutputTokens})=>actual.beginUsageScope({maxCalls,maxOutputTokens,policy:{version:'mock',approvalHash:"\\xabababababababababababababababababababababababababababababababab",models:Object.fromEntries(models.map(name=>[name,{maxInputTokens:10000,inputMicrousdPerMillion:1000000,cachedInputMicrousdPerMillion:1000000,outputMicrousdPerMillion:1000000,responseModels:[name]}]))},rpc:async({p_action})=>({client_request_id:'11111111-1111-4111-8111-111111111111',decision:({reserve:options.reserveDecision??'reserved',dispatch:'authorized',record:'recorded',complete:'completed',release:'released',uncertain:'uncertain'})[p_action]})})};
       }
       if (id === '@/lib/anonymousUsage' && options.guestEnabled) {
         const actual=load('src/lib/atomicUsage.ts');
@@ -28,7 +28,7 @@ function harness(model, options = {}) {
           prepareAnonymousUsage:async ({maxCalls,maxOutputTokens})=>actual.beginUsageScope({
             maxCalls,maxOutputTokens,forcedModel:'guest-mini',
             policy:{version:'mock',approvalHash:"\\xabababababababababababababababababababababababababababababababab",models:{'guest-mini':{maxInputTokens:10000,inputMicrousdPerMillion:1000000,cachedInputMicrousdPerMillion:1000000,outputMicrousdPerMillion:1000000,responseModels:['guest-mini']}}},
-            rpc:async({p_action})=>{options.actions?.push(p_action);return {decision:({reserve:options.reserveDecision??'reserved',dispatch:'authorized',record:'recorded',complete:'completed',release:'released',uncertain:'uncertain'})[p_action],used:1};}
+            rpc:async({p_action})=>{options.actions?.push(p_action);return {client_request_id:'11111111-1111-4111-8111-111111111111',decision:({reserve:options.reserveDecision??'reserved',dispatch:'authorized',record:'recorded',complete:'completed',release:'released',uncertain:'uncertain'})[p_action],used:1};}
           })
         };
       }

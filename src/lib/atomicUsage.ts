@@ -1,5 +1,5 @@
 import "server-only";
-import { createHash, createHmac } from "node:crypto";
+import { createHash, createHmac, randomUUID } from "node:crypto";
 import type OpenAI from "openai";
 import { createSupabaseServerClient, type UsageEventType } from "./usageLimits";
 
@@ -14,7 +14,7 @@ type Rate = {
   responseModels: string[];
 };
 type Policy = {version: string; approvalHash: string; models: Record<string, Rate>};
-type Decision = {decision: string; status?: string; used?: number};
+type Decision = {decision: string; status?: string; used?: number; client_request_id?: string};
 type Rpc = (args: Record<string, unknown>) => Promise<Decision>;
 const unavailable = () => new AtomicUsageError("AI usage protection is unavailable. Please try again later.");
 const integer = (n: unknown, min: number, max: number): n is number =>
@@ -70,8 +70,8 @@ export async function prepareAtomicUsage(input: Prepare) {
   const rpc: Rpc = async (args) => {
     const shared={p_request_id:requestId,p_event_type:input.eventType,p_fingerprint:fingerprint};
     const {data,error} = args.p_action==="dispatch"
-      ? await client.rpc("stepwise_authorize_ai_dispatch",{...shared,p_actor_id:input.userId,p_guest:false,...args})
-      : args.p_action==="record" ? await client.rpc("stepwise_record_ai_call",{...shared,p_actor_id:input.userId,p_guest:false,...args})
+      ? await client.rpc("stepwise_authorize_ai_dispatch_v2",{...shared,p_actor_id:input.userId,p_guest:false,...args})
+      : args.p_action==="record" ? await client.rpc("stepwise_record_ai_call_v2",{...shared,p_actor_id:input.userId,p_guest:false,...args})
       : await client.rpc("stepwise_transition_usage",{...shared,p_user_id:input.userId,...args});
     if (error || !obj(data) || typeof data.decision!=="string") throw unavailable();
     return data as Decision;
@@ -94,11 +94,12 @@ export async function beginUsageScope({rpc,policy,maxCalls,maxOutputTokens,force
   if (admitted.decision==="budget_exceeded") throw new AtomicUsageError("Tutoring is temporarily at capacity.",503);
   if (admitted.decision!=="reserved") throw unavailable();
 
+  const executionId=randomUUID();
   let used=admitted.used;
   let claimed=false, claimAttempted=false, uncertain=false, inFlight=false, abandoned=false, blocked=false;
   let calls=0, inputTokens=0, outputTokens=0, actual=0;
   let finalizing: Promise<void>|undefined;
-  const collect=async(response: unknown, rate: Rate, outputLimit:number) => {
+  const collect=async(response: unknown, rate: Rate, outputLimit:number, clientRequestId:string, requestId:unknown) => {
     if (!obj(response) || typeof response.model!=="string" || !rate.responseModels.includes(response.model) || !obj(response.usage)) throw unavailable();
     const u=response.usage, p=u.prompt_tokens, c=u.completion_tokens;
     const cached=obj(u.prompt_tokens_details)?u.prompt_tokens_details.cached_tokens??0:0;
@@ -106,7 +107,8 @@ export async function beginUsageScope({rpc,policy,maxCalls,maxOutputTokens,force
     const cost=usd(p,cached,c,rate);
     const providerId=typeof response.id==="string" && /^[A-Za-z0-9._:-]{1,128}$/.test(response.id)?response.id:null;
     // Persist measured usage before returning the provider result. On failure, never repeat the provider call.
-    const receipt=await rpc({p_action:"record",p_ordinal:calls,p_actual:cost,p_input_tokens:p,p_cached_tokens:cached,p_output_tokens:c,
+    const providerRequestId=typeof requestId==='string' && /^[A-Za-z0-9._:-]{1,128}$/.test(requestId)?requestId:null;
+    const receipt=await rpc({p_execution_id:executionId,p_client_request_id:clientRequestId,p_provider_request_id:providerRequestId,p_action:"record",p_ordinal:calls,p_actual:cost,p_input_tokens:p,p_cached_tokens:cached,p_output_tokens:c,
       p_response_model:response.model,p_provider_response_id:providerId});
     if(receipt.decision!=="recorded" && receipt.decision!=="replay") throw unavailable();
     inputTokens+=p;outputTokens+=c;actual+=cost;
@@ -136,7 +138,7 @@ export async function beginUsageScope({rpc,policy,maxCalls,maxOutputTokens,force
       const priorClaimed=claimed;
       claimAttempted=true;
       const result=await rpc({p_action:"dispatch",p_ordinal:calls+1,p_estimate:nextCeiling,
-        p_provider:"openai",p_model:model,p_policy_version:policy.version,p_policy_sha256:policy.approvalHash});
+        p_provider:"openai",p_model:model,p_policy_version:policy.version,p_policy_sha256:policy.approvalHash,p_execution_id:executionId,p_output_limit:output});
       if(result.decision!=="authorized"){
         blocked=true;
         if(["disabled","policy_unavailable","expired","budget_exceeded","limit_exceeded"].includes(result.decision)){
@@ -152,9 +154,17 @@ export async function beginUsageScope({rpc,policy,maxCalls,maxOutputTokens,force
       authorized=true;
       claimed=true;
       calls++;
-      const response=await create({...params,max_completion_tokens:output,
+      const clientRequestId=result.client_request_id;
+      if(typeof clientRequestId!=='string' || !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(clientRequestId)) throw unavailable();
+      const pending=create({...params,max_completion_tokens:output,
         ...(params.stream===true?{stream_options:{include_usage:true}}:{})},
-        {...(obj(options)&&options.signal?{signal:options.signal}:{}),timeout:45000,maxRetries:0});
+        {...(obj(options)&&options.signal?{signal:options.signal}:{}),timeout:45000,maxRetries:0,headers:{'X-Client-Request-Id':clientRequestId}});
+      // SDK withResponse exposes the HTTP request ID even for streams; simple test adapters return a Promise.
+      const wrapped=typeof (pending as {withResponse?:unknown}).withResponse==='function'
+        ? await (pending as unknown as {withResponse:()=>Promise<{data:unknown;request_id?:string}>}).withResponse()
+        : {data:await pending,request_id:undefined};
+      const response=wrapped.data;
+      const providerRequestId=wrapped.request_id??(obj(response)?response._request_id:undefined);
       if (params.stream===true) {
         if (!response || typeof (response as AsyncIterable<unknown>)[Symbol.asyncIterator]!=="function") throw unavailable();
         return (async function*(){
@@ -163,7 +173,7 @@ export async function beginUsageScope({rpc,policy,maxCalls,maxOutputTokens,force
             for await (const chunk of response as AsyncIterable<unknown>) {
               if (obj(chunk) && chunk.usage!=null) {
                 if (measured) throw unavailable();
-                await collect(chunk,rate,output);measured=true;
+                await collect(chunk,rate,output,clientRequestId,providerRequestId);measured=true;
               }
               yield chunk;
             }
@@ -173,7 +183,7 @@ export async function beginUsageScope({rpc,policy,maxCalls,maxOutputTokens,force
           finally { if(!eof || !measured) uncertain=true;inFlight=false; }
         })();
       }
-      await collect(response,rate,output);
+      await collect(response,rate,output,clientRequestId,providerRequestId);
       inFlight=false;
       return response;
     } catch(error) {

@@ -16,7 +16,7 @@ function harness(overrides={}) {
  const actions=[];
  const rpc=async args=>{
    actions.push(args);
-   return {decision:overrides[args.p_action]??({reserve:'reserved',dispatch:'authorized',record:'recorded',complete:'completed',release:'released',uncertain:'uncertain'})[args.p_action]};
+   return {client_request_id:'11111111-1111-4111-8111-111111111111',decision:overrides[args.p_action]??({reserve:'reserved',dispatch:'authorized',record:'recorded',complete:'completed',release:'released',uncertain:'uncertain'})[args.p_action]};
  };
  return {actions,start:()=>beginUsageScope({rpc,policy,maxCalls:2,maxOutputTokens:100})};
 }
@@ -28,7 +28,7 @@ test('missing or invalid pricing fails closed; only explicit response models are
 test('reserve precedes provider; charge measured totals once across multiple calls',async()=>{
  const h=harness(),scope=await h.start();
  assert.equal(scope.estimate,2400);
- const call=async(params,opts)=>{assert.equal(h.actions.at(-1).p_action,'dispatch');assert.equal(opts.maxRetries,0);assert.equal(opts.timeout,45000);return response;};
+ const call=async(params,opts)=>{assert.equal(h.actions.at(-1).p_action,'dispatch');assert.equal(opts.maxRetries,0);assert.equal(opts.timeout,45000);assert.equal(opts.headers['X-Client-Request-Id'],'11111111-1111-4111-8111-111111111111');return response;};
  await scope.call(call,props);
  await scope.call(call,props);
  await scope.finish();await scope.finish();
@@ -133,7 +133,7 @@ test('kill switch between calls prevents further provider work and settles alrea
  const actions=[];
  const scope=await beginUsageScope({policy,maxCalls:2,maxOutputTokens:100,rpc:async a=>{
    actions.push(a);
-   return {decision:a.p_action==='reserve'?'reserved':a.p_action==='dispatch'?(a.p_ordinal===1?'authorized':'disabled'):a.p_action==='record'?'recorded':'completed'};
+   return {client_request_id:'11111111-1111-4111-8111-111111111111',decision:a.p_action==='reserve'?'reserved':a.p_action==='dispatch'?(a.p_ordinal===1?'authorized':'disabled'):a.p_action==='record'?'recorded':'completed'};
  }});
  let providerCalls=0;
  const provider=async()=>{providerCalls++;return response;};
@@ -154,7 +154,7 @@ test('disabled gate and unapproved config release before provider; unknown dispa
  }
  const actions=[];const scope=await beginUsageScope({policy,maxCalls:2,maxOutputTokens:100,rpc:async a=>{
    actions.push(a.p_action);if(a.p_action==='dispatch')throw Error('transport failure');
-   return {decision:a.p_action==='reserve'?'reserved':'uncertain'};
+   return {client_request_id:'11111111-1111-4111-8111-111111111111',decision:a.p_action==='reserve'?'reserved':'uncertain'};
  }});
  let calls=0;await assert.rejects(scope.call(async()=>{calls++;return response},props));await assert.rejects(scope.finish());
  assert.equal(calls,0);assert.deepEqual(actions,['reserve','dispatch','uncertain']);
@@ -169,7 +169,7 @@ test('measured model context overrun is reconciled and blocks subsequent calls',
 test('hash emitted by real parser is accepted, invalid encoding fails before reservation',async()=>{
  const approved=readPricingPolicy(JSON.stringify({version:policy.version,models:policy.models}),['mock']);
  const actions=[];
- const scope=await beginUsageScope({policy:approved,maxCalls:1,maxOutputTokens:100,rpc:async a=>{actions.push(a);return {decision:a.p_action==='reserve'?'reserved':'released'};}});
+ const scope=await beginUsageScope({policy:approved,maxCalls:1,maxOutputTokens:100,rpc:async a=>{actions.push(a);return {client_request_id:'11111111-1111-4111-8111-111111111111',decision:a.p_action==='reserve'?'reserved':'released'};}});
  await scope.finish();
  assert.deepEqual(actions.map(a=>a.p_action),['reserve','release']);
  for(const approvalHash of ['', 'x'+'ab'.repeat(32), 'ab'.repeat(32)]){
@@ -181,7 +181,7 @@ test('durable measured receipt precedes provider result and exact aggregate sett
  const h=harness(),scope=await h.start();
  const result=await scope.call(async()=>({...response,id:'chatcmpl-fixture'}),props);
  assert.equal(result.id,'chatcmpl-fixture');
- assert.deepEqual(h.actions.at(-1),{p_action:'record',p_ordinal:1,p_actual:110,p_input_tokens:100,p_cached_tokens:20,p_output_tokens:10,p_response_model:'mock-1',p_provider_response_id:'chatcmpl-fixture'});
+ assert.deepEqual(h.actions.at(-1),{p_execution_id:h.actions[1].p_execution_id,p_client_request_id:'11111111-1111-4111-8111-111111111111',p_provider_request_id:null,p_action:'record',p_ordinal:1,p_actual:110,p_input_tokens:100,p_cached_tokens:20,p_output_tokens:10,p_response_model:'mock-1',p_provider_response_id:'chatcmpl-fixture'});
  await scope.finish();
  assert.deepEqual(h.actions.map(a=>a.p_action),['reserve','dispatch','record','complete']);
 });
@@ -190,9 +190,19 @@ test('receipt persistence failure blocks retry and holds the request',async()=>{
  const scope=await beginUsageScope({policy,maxCalls:2,maxOutputTokens:100,rpc:async a=>{
   actions.push(a.p_action);
   if(a.p_action==='record')throw Error('receipt transport lost');
-  return {decision:{reserve:'reserved',dispatch:'authorized',uncertain:'uncertain'}[a.p_action]};
+  return {client_request_id:'11111111-1111-4111-8111-111111111111',decision:{reserve:'reserved',dispatch:'authorized',uncertain:'uncertain'}[a.p_action]};
  }});
  const provider=async()=>{calls++;return response};
  await assert.rejects(scope.call(provider,props));await assert.rejects(scope.call(provider,props));await assert.rejects(scope.finish());
  assert.equal(calls,1);assert.deepEqual(actions,['reserve','dispatch','record','uncertain']);
+});
+
+test('missing correlation fails closed and preserves ambiguous dispatch',async()=>{
+ const actions=[];const scope=await beginUsageScope({policy,maxCalls:1,maxOutputTokens:100,rpc:async a=>{actions.push(a.p_action);return {decision:{reserve:'reserved',dispatch:'authorized',uncertain:'uncertain'}[a.p_action]};}});
+ let calls=0;await assert.rejects(scope.call(async()=>{calls++;return response},props));await assert.rejects(scope.finish());assert.equal(calls,0);assert.deepEqual(actions,['reserve','dispatch','uncertain']);
+});
+test('captures distinct provider request and response identifiers from SDK HTTP metadata',async()=>{
+ const h=harness(),scope=await h.start();const completion={...response,id:'chatcmpl-fixture'};
+ const provider=()=>Object.assign(Promise.resolve(completion),{withResponse:async()=>({data:completion,request_id:'req_fixture'})});
+ await scope.call(provider,props);await scope.finish();assert.equal(h.actions[2].p_provider_request_id,'req_fixture');assert.equal(h.actions[2].p_provider_response_id,'chatcmpl-fixture');assert.equal(h.actions[1].p_execution_id,h.actions[2].p_execution_id);
 });

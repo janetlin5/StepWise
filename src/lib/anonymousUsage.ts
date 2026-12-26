@@ -72,8 +72,8 @@ export async function prepareAnonymousUsage(input:{identity:TrialIdentity;reques
   return beginUsageScope({policy,maxCalls:input.maxCalls,maxOutputTokens:input.maxOutputTokens,forcedModel:model,rpc:async args=>{
     const shared={p_request_id:requestId,p_event_type:input.eventType,p_fingerprint:fingerprint};
     const {data,error}=args.p_action==="dispatch"
-      ? await client.rpc("stepwise_authorize_ai_dispatch",{...shared,p_actor_id:input.identity.sessionId,p_guest:true,...args})
-      : args.p_action==="record" ? await client.rpc("stepwise_record_ai_call",{...shared,p_actor_id:input.identity.sessionId,p_guest:true,...args})
+      ? await client.rpc("stepwise_authorize_ai_dispatch_v2",{...shared,p_actor_id:input.identity.sessionId,p_guest:true,...args})
+      : args.p_action==="record" ? await client.rpc("stepwise_record_ai_call_v2",{...shared,p_actor_id:input.identity.sessionId,p_guest:true,...args})
       : await client.rpc("stepwise_transition_anonymous_usage",{...shared,p_session_id:input.identity.sessionId,p_network_digest:input.identity.networkDigest,p_network_day:input.identity.day,...args});
     if(error || !data || typeof data.decision!=="string") throw unavailable();
     if(data.decision==="reserved" && (!Number.isInteger(data.used)||data.used<1||data.used>5)) throw unavailable();
