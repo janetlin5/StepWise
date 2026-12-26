@@ -173,17 +173,22 @@ export class ApiInputError extends Error {
 export async function readJsonObject(
   request: Request,
   maxBytes = 256_000,
-  stringFields: string[] = []
+  stringFields: string[] = [],
+  timeoutMs = 10_000
 ): Promise<Record<string, unknown>> {
   const tooLarge = () => new ApiInputError("This upload or message is too large. Try a smaller image or shorter text.", 413);
   if (Number(request.headers.get("content-length")) > maxBytes) throw tooLarge();
   const reader = request.body?.getReader();
   if (!reader) throw new ApiInputError("Please provide a JSON request.");
   const chunks: Uint8Array[] = [];
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const deadline = new Promise<never>((_, reject) => {
+    timer = setTimeout(() => reject(new ApiInputError('Request body timed out.', 408)), timeoutMs);
+  });
   let total = 0;
   try {
     while (true) {
-      const { value, done } = await reader.read();
+      const { value, done } = await Promise.race([reader.read(), deadline]);
       if (done) break;
       total += value.byteLength;
       if (total > maxBytes) {
@@ -192,12 +197,18 @@ export async function readJsonObject(
       }
       chunks.push(value);
     }
-  } finally { reader.releaseLock(); }
+  } catch (error) {
+    void reader.cancel().catch(() => {});
+    throw error;
+  } finally {
+    clearTimeout(timer);
+    reader.releaseLock();
+  }
   const bytes = new Uint8Array(total);
   let offset = 0;
   for (const chunk of chunks) { bytes.set(chunk, offset); offset += chunk.byteLength; }
   let body: unknown;
-  try { body = JSON.parse(new TextDecoder().decode(bytes)); }
+  try { body = JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(bytes)); }
   catch { throw new ApiInputError("Please provide valid JSON."); }
   if (!body || typeof body !== "object" || Array.isArray(body)) throw new ApiInputError("Please provide a JSON object.");
   const record = body as Record<string, unknown>;
@@ -258,4 +269,17 @@ export function sanitizeTutoringSignals(value: unknown): Record<string, string |
   }
   if (typeof input.lastTutorMode === "string" && ["hint", "check_work", "next_step", "generate_practice", "general"].includes(input.lastTutorMode)) out.lastTutorMode = input.lastTutorMode;
   return out;
+}
+
+/** Match the database's dedicated quota exception, not arbitrary error strings. */
+export function isWriteLimitError(error: unknown): boolean {
+  if (!error || typeof error !== "object") return false;
+  const e = error as { code?: unknown; details?: unknown };
+  return e.code === "P0001" && e.details === "stepwise_write_limit";
+}
+export function feedbackPagePath(value: unknown): string {
+  if (typeof value !== "string") return "";
+  // Never retain full URLs, queries, fragments, or session/assignment identifiers.
+  if (["/","/demo","/assignments","/assignments/new","/dashboard"].includes(value)) return value;
+  return "";
 }

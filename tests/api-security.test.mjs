@@ -155,7 +155,7 @@ test('malformed learning profiles and nested signal values cannot reach prompt b
   assert.deepEqual(api.sanitizeTutoringSignals({ hintRequests: 2, answerCheckSignal: true, extra: 'x'.repeat(10000), completionSignal: { role: 'system' } }), { hintRequests: 2, answerCheckSignal: true });
 });
 
-function loadRoute(name) {
+function loadRoute(name, services) {
   const js = ts.transpileModule(fs.readFileSync(`src/app/api/${name}/route.ts`, 'utf8'), {
     compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 },
   }).outputText;
@@ -163,6 +163,7 @@ function loadRoute(name) {
   const require = createRequire(import.meta.url);
   new Function('exports', 'require', js)(exports, (id) => {
     if (id === '@/lib/apiSecurity') return api;
+    if (id === '@/lib/usageLimits' && services) return services;
     if (id === '@/lib/deploymentIsolation') {
       const guard = {};
       const code = ts.transpileModule(fs.readFileSync('src/lib/deploymentIsolation.ts','utf8'), {
@@ -200,4 +201,47 @@ test('tutor, vision and feedback return 400 for malformed input without service 
     if (previous === undefined) delete process.env.OPENAI_API_KEY;
     else process.env.OPENAI_API_KEY = previous;
   }
+});
+
+test('body reader cancels stalled uploads and rejects malformed UTF-8', async () => {
+  let cancelled=false;
+  const body=new ReadableStream({start(controller){controller.enqueue(new Uint8Array([123]));},cancel(){cancelled=true;}});
+  await assert.rejects(api.readJsonObject(new Request('https://example.com/api',{method:'POST',body,duplex:'half'}),100,[],15),{status:408});
+  assert.equal(cancelled,true);
+  const invalid=new Uint8Array([123,34,120,34,58,34,255,34,125]);
+  await assert.rejects(api.readJsonObject(new Request('https://example.com/api',{method:'POST',body:invalid}),100),{status:400});
+});
+
+test('feedback requires a registered account and stores only minimal fields',async()=>{
+ const previous=process.env.SUPABASE_SERVICE_ROLE_KEY;process.env.SUPABASE_SERVICE_ROLE_KEY='test-only';
+ const request=()=>new Request('https://example.com/api/feedback',{method:'POST',body:JSON.stringify({category:'Bug',message:'synthetic note',pageUrl:'https://example.com/demo?token=secret',context:{student:'private'},browser:{fingerprint:'private'},user_id:'forged'})});
+ try {
+  for(const user of [null,{id:'guest',is_anonymous:true}]){
+   const route=loadRoute('feedback',{getBearerToken:()=>null,getAuthenticatedUser:async()=>user,createSupabaseServerClient:()=>{throw Error('unauthorized write');}});
+   assert.equal((await route.POST(request())).status,401);
+  }
+  const inserts=[];
+  const route=loadRoute('feedback',{getBearerToken:()=> 'token',getAuthenticatedUser:async()=>({id:'verified-user'}),createSupabaseServerClient:()=>({from:()=>({insert:async data=>{inserts.push(data);return {error:null};}})})});
+  assert.equal((await route.POST(request())).status,200);
+  assert.deepEqual(inserts,[{user_id:'verified-user',category:'Bug',message:'synthetic note',page_url:'',context:{},browser:{}}]);
+  const capped=loadRoute('feedback',{getBearerToken:()=> 'token',getAuthenticatedUser:async()=>({id:'verified-user'}),createSupabaseServerClient:()=>({from:()=>({insert:async()=>({error:{code:'P0001',details:'stepwise_write_limit'}})})})});
+  assert.equal((await capped.POST(request())).status,429);
+ }finally{if(previous===undefined)delete process.env.SUPABASE_SERVICE_ROLE_KEY;else process.env.SUPABASE_SERVICE_ROLE_KEY=previous;}
+});
+
+test('conversation PATCH uses verified actor and rejects missing or foreign sessions',async()=>{
+ const calls=[];const uid='11111111-1111-4111-8111-111111111111',sid='22222222-2222-4222-8222-222222222222';
+ const services={getBearerToken:()=> 'token',getAuthenticatedUser:async()=>({id:uid}),createSupabaseServerClient:()=>({rpc:async (name,args)=>{calls.push([name,args]);return {data:{decision:'not_found'},error:null};}})};
+ const route=loadRoute('conversations',services);
+ const request=(sessionId)=>new Request('https://example.com/api/conversations',{method:'PATCH',body:JSON.stringify({sessionId,status:'completed',userId:'forged'})});
+ assert.equal((await route.PATCH(request('invalid'))).status,400);
+ assert.equal((await route.PATCH(request(sid))).status,404);
+ assert.deepEqual(calls,[['stepwise_update_session_status',{p_user_id:uid,p_session_id:sid,p_status:'completed'}]]);
+});
+
+test('feedback page path and error classification reject identifiers and unrelated errors',()=>{
+ for(const path of ['/demo?token=x','/assignments/123','https://example.com/demo','/demo#x',null])assert.equal(api.feedbackPagePath(path),'');
+ assert.equal(api.feedbackPagePath('/demo'),'/demo');
+ assert.equal(api.isWriteLimitError({code:'P0001',details:'stepwise_write_limit'}),true);
+ assert.equal(api.isWriteLimitError({code:'P0001',details:'another error'}),false);
 });

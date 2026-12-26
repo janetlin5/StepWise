@@ -449,6 +449,7 @@ export async function POST(request: Request) {
     }
 
     const accessToken = getBearerToken(request);
+    if (request.headers.has('authorization') && !accessToken) return NextResponse.json({message:'Please sign in with a valid account.'},{status:401});
     const user = await getAuthenticatedUser(accessToken);
     mark("authentication");
     const hintLevel = typeof body.hintLevel === "string" && Object.hasOwn(hintInstructions, body.hintLevel)
@@ -492,7 +493,7 @@ export async function POST(request: Request) {
 
         worksheetContext = getStoredWorksheetContext(session);
       } catch (error) {
-        console.error("Worksheet context load error:", error);
+        console.error("Worksheet context load error:");
       }
     }
 
@@ -549,7 +550,7 @@ export async function POST(request: Request) {
         }).then(
           (session) => ({ ok: true as const, sessionId: session.sessionId }),
           (error: unknown) => {
-            console.error("Learning session start error:", error);
+            console.error("Learning session start error:");
             return { ok: false as const };
           }
         ),
@@ -562,7 +563,7 @@ export async function POST(request: Request) {
         }).then(
           (retrievedMemory) => ({ ok: true as const, retrievedMemory }),
           (error: unknown) => {
-            console.error("Learning memory retrieval error:", error);
+            console.error("Learning memory retrieval error:");
             return { ok: false as const };
           }
         ),
@@ -646,7 +647,7 @@ export async function POST(request: Request) {
         conversationHistory,
       }) : Promise.resolve()).catch((error: unknown) => {
         saved = false;
-        console.error("Learning memory save error:", error);
+        console.error("Learning memory save error:");
       });
 
       const conversationWrite = (async () => {
@@ -749,11 +750,11 @@ export async function POST(request: Request) {
 
           if (threadUpdateError) {
             saved = false;
-            console.error("Conversation thread fallback save error:", threadUpdateError);
+            console.error("Conversation thread fallback save error:");
           }
         } catch (error) {
           saved = false;
-          console.error("Conversation message save error:", error);
+          console.error("Conversation message save error:");
         }
       })();
 
@@ -956,7 +957,7 @@ ${studentMessage}
       const response=NextResponse.json({message:error.message,...(guestIdentity && error.status===429?{used:5,limit:5,anonymousUsage:{used:5,limit:5}}:{})},{status:error.status});
       return guestIdentity?guestIdentity.attach(response,error.status===429?5:usageScope?.used):response;
     }
-    console.error("Demo help API error:", error);
+    console.error("Demo help API error:");
 
     const failedResponse = NextResponse.json(
       {

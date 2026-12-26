@@ -307,6 +307,7 @@ export async function POST(request: Request) {
     const exactCheck = coordinateCheck || equationCheck;
     const visionTargetPrompt = equationCheck ? equationTarget(targetPrompt) : coordinateCheck ? coordinateTarget(targetPrompt) : targetPrompt;
     const accessToken = getBearerToken(request);
+    if (request.headers.has('authorization') && !accessToken) return NextResponse.json({message:'Please sign in with a valid account.'},{status:401});
     const user = await getAuthenticatedUser(accessToken);
     // Account profile data is not accepted from the browser.
     const learningProfile = user ? undefined : body.learningProfile;
@@ -455,7 +456,7 @@ ${exactCheck ? "Extract the original problem only. Do not solve or evaluate answ
           mode,
         });
       } catch (error) {
-        console.error("Worksheet context save error:", error);
+        console.error("Worksheet context save error:");
       }
     }
 

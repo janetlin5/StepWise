@@ -1,116 +1,29 @@
-import { ApiInputError, readJsonObject } from "@/lib/apiSecurity";
+import { ApiInputError, readJsonObject, isAllowedRequestOrigin, isWriteLimitError, feedbackPagePath, MAX_FEEDBACK_MESSAGE_CHARS } from "@/lib/apiSecurity";
 import { NextResponse } from "next/server";
-import {
-  createSupabaseServerClient,
-  getAuthenticatedUser,
-  getBearerToken,
-} from "@/lib/usageLimits";
-import {
-  isAllowedRequestOrigin,
-  MAX_FEEDBACK_MESSAGE_CHARS,
-  truncateJsonValue,
-} from "@/lib/apiSecurity";
+import { createSupabaseServerClient, getAuthenticatedUser, getBearerToken } from "@/lib/usageLimits";
 
-type FeedbackRequest = {
-  category?: string;
-  message?: string;
-  pageUrl?: string;
-  context?: Record<string, unknown>;
-  browser?: Record<string, unknown>;
-};
-
-const allowedCategories = new Set([
-  "Tutor response issue",
-  "Screenshot problem",
-  "Bug",
-  "Suggestion",
-  "Question",
-  "Other",
-]);
-
+const allowedCategories = new Set(["Tutor response issue","Screenshot problem","Bug","Suggestion","Question","Other"]);
 export async function POST(request: Request) {
   try {
-    // Feedback is anonymous and writes to the database, so it gets the same
-    // same-origin check as the other state-changing routes, plus a size cap:
-    // an uncapped message/context could otherwise bloat the table per request.
-    if (!isAllowedRequestOrigin(request)) {
-      return NextResponse.json(
-        {
-          message:
-            "This request did not come from StepWise. Open StepWise and try again.",
-        },
-        { status: 403 }
-      );
-    }
-
-    const body = (await readJsonObject(request, 32000, ["message", "category", "pageUrl"])) as FeedbackRequest;
-    const message = body.message?.trim() ?? "";
-    const category = allowedCategories.has(body.category ?? "")
-      ? body.category
-      : "Other";
-
-    if (!message) {
-      return NextResponse.json(
-        {
-          message:
-            "Add a quick note about what happened, then try sending feedback again.",
-        },
-        { status: 400 }
-      );
-    }
-
-    if (message.length > MAX_FEEDBACK_MESSAGE_CHARS) {
-      return NextResponse.json(
-        {
-          message:
-            "That feedback is too long — a couple of sentences is plenty.",
-        },
-        { status: 400 }
-      );
-    }
-
-    const accessToken = getBearerToken(request);
-    const user = await getAuthenticatedUser(accessToken);
-    const supabase = createSupabaseServerClient(accessToken);
-    const { error } = await supabase.from("feedback_events").insert({
-      user_id: user?.id ?? null,
-      category,
-      message,
-      page_url: body.pageUrl?.slice(0, 500) ?? "",
-      // Diagnostic blobs are client-controlled: deep-truncate them so one
-      // request cannot store an unbounded JSON payload.
-      context: truncateJsonValue(body.context ?? {}),
-      browser: truncateJsonValue(body.browser ?? {}),
+    if (!isAllowedRequestOrigin(request)) return NextResponse.json({message:"Forbidden."},{status:403});
+    const body=await readJsonObject(request,32000,["message","category","pageUrl"]);
+    const message=typeof body.message==="string"?body.message.trim():"";
+    if (!message || message.length>MAX_FEEDBACK_MESSAGE_CHARS) return NextResponse.json({message:"Send a short note (up to 2,000 characters)."},{status:400});
+    const token=getBearerToken(request);
+    const user=await getAuthenticatedUser(token);
+    if (!user || user.is_anonymous) return NextResponse.json({message:"Sign in to send feedback."},{status:401});
+    if (!process.env.SUPABASE_SERVICE_ROLE_KEY) return NextResponse.json({message:"Feedback unavailable."},{status:503});
+    const category=typeof body.category==="string" && allowedCategories.has(body.category)?body.category:"Other";
+    // Do not retain client-provided tutoring context, full URLs, or browser fingerprints.
+    const {error}=await createSupabaseServerClient(null).from("feedback_events").insert({
+      user_id:user.id,category,message,page_url:feedbackPagePath(body.pageUrl),context:{},browser:{}
     });
-
-    if (error) {
-      console.error("Feedback insert error:", error);
-
-      return NextResponse.json(
-        {
-          message:
-            "I couldn’t send that feedback right now. Please try again in a moment.",
-        },
-        { status: 500 }
-      );
-    }
-
-    return NextResponse.json({
-      message: "Thanks. This helps make StepWise better.",
-    });
-  } catch (error) {
-    if (error instanceof ApiInputError) {
-      return NextResponse.json({ message: error.message }, { status: error.status });
-    }
-    console.error("Feedback API error:", error);
-
-    return NextResponse.json(
-      {
-        message:
-          "I couldn’t send that feedback right now. Please try again in a moment.",
-      },
-      { status: 500 }
-    );
+    if (isWriteLimitError(error)) return NextResponse.json({message:"Daily feedback limit reached. Try again tomorrow."},{status:429});
+    if (error) {console.error("Feedback insert failed");return NextResponse.json({message:"Could not send feedback."},{status:500});}
+    return NextResponse.json({message:"Thanks. This helps make StepWise better."});
+  } catch(error) {
+    if (error instanceof ApiInputError) return NextResponse.json({message:error.message},{status:error.status});
+    console.error("Feedback request failed");
+    return NextResponse.json({message:"Could not send feedback."},{status:500});
   }
 }
-

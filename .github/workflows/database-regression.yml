@@ -46,7 +46,7 @@ jobs:
           psql -X -v ON_ERROR_STOP=1 -d stepwise_replay -f supabase/tests/auth_fixture.sql
           psql -X -v ON_ERROR_STOP=1 -d stepwise_replay -f supabase/tests/pre_1a_baseline.sql
           for migration in supabase/migrations/*.sql; do
-            if [ "$migration" = "supabase/migrations/20261226015135_stepwise_1b4b1_fenced_pricing_correlation.sql" ] || [ "$migration" = "supabase/migrations/20261226015922_stepwise_1b5_operational_assurance.sql" ]; then continue; fi
+            if [ "$migration" = "supabase/migrations/20261226015135_stepwise_1b4b1_fenced_pricing_correlation.sql" ] || [ "$migration" = "supabase/migrations/20261226015922_stepwise_1b5_operational_assurance.sql" ] || [ "$migration" = "supabase/migrations/20261226031245_stepwise_1b6_write_abuse_privacy.sql" ] || [ "$migration" = "supabase/migrations/20261226033546_stepwise_1b6_atomic_conversation_status.sql" ] || [ "$migration" = "supabase/migrations/20261226033726_stepwise_1b6_feedback_unlink_scrub.sql" ]; then continue; fi
             psql -X -v ON_ERROR_STOP=1 -d stepwise_replay -f "$migration"
           done
           for db in stepwise_test stepwise_replay; do
@@ -61,6 +61,11 @@ jobs:
             psql -X -v ON_ERROR_STOP=1 -d "$db" -f supabase/tests/ai_fenced_pricing_regression.sql
             psql -X -v ON_ERROR_STOP=1 -d "$db" -f supabase/migrations/20261226015922_stepwise_1b5_operational_assurance.sql
             psql -X -v ON_ERROR_STOP=1 -d "$db" -f supabase/tests/ai_operational_assurance_regression.sql
+            psql -X -v ON_ERROR_STOP=1 -d "$db" -f supabase/migrations/20261226031245_stepwise_1b6_write_abuse_privacy.sql
+            psql -X -v ON_ERROR_STOP=1 -d "$db" -f supabase/migrations/20261226033546_stepwise_1b6_atomic_conversation_status.sql
+            psql -X -v ON_ERROR_STOP=1 -d "$db" -f supabase/migrations/20261226033726_stepwise_1b6_feedback_unlink_scrub.sql
+            psql -X -v ON_ERROR_STOP=1 -d "$db" -f supabase/tests/security_readiness_regression.sql
+            psql -X -v ON_ERROR_STOP=1 -d "$db" -f supabase/tests/account_deletion_regression.sql
             pg_dump --schema-only --no-owner --schema=public --schema=stepwise_private --schema=stepwise_usage --schema=auth "$db" | sed '/^\\restrict /d; /^\\unrestrict /d' > "$db.sql"
           done
           diff -u stepwise_hardened.sql stepwise_hardened_replay.sql
@@ -68,6 +73,8 @@ jobs:
           PGDATABASE=stepwise_hardened_replay bash supabase/tests/ai_fenced_pricing_concurrency.sh
           PGDATABASE=stepwise_hardened bash supabase/tests/ai_emergency_stop_concurrency.sh
           PGDATABASE=stepwise_hardened_replay bash supabase/tests/ai_emergency_stop_concurrency.sh
+          PGDATABASE=stepwise_hardened bash supabase/tests/non_ai_write_concurrency.sh
+          PGDATABASE=stepwise_hardened_replay bash supabase/tests/non_ai_write_concurrency.sh
           psql -X -v ON_ERROR_STOP=1 -d stepwise_replay -f supabase/tests/ownership_regression.sql
           PGDATABASE=stepwise_replay bash supabase/tests/concurrency.sh
           psql -X -v ON_ERROR_STOP=1 -d stepwise_replay -f supabase/tests/usage_foundation_regression.sql

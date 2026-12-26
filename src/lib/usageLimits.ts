@@ -9,9 +9,8 @@ export type UsageEventType =
 export function getBearerToken(request: Request) {
   const header = request.headers.get("authorization");
 
-  if (!header?.toLowerCase().startsWith("bearer ")) return null;
-
-  return header.slice("bearer ".length).trim();
+  if (!header || header.length > 8192) return null;
+  return /^Bearer ([^\s,]+)$/i.exec(header)?.[1] ?? null;
 }
 
 export async function getAuthenticatedUser(accessToken: string | null) {

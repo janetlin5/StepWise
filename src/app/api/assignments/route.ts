@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { ApiInputError, isAllowedRequestOrigin, readJsonObject, requireTextWithinLimit } from "@/lib/apiSecurity";
+import { ApiInputError, isWriteLimitError, isAllowedRequestOrigin, readJsonObject, requireTextWithinLimit } from "@/lib/apiSecurity";
 import { createSupabaseServerClient, getAuthenticatedUser, getBearerToken } from "@/lib/usageLimits";
 
 export async function POST(request: Request) {
@@ -7,7 +7,7 @@ export async function POST(request: Request) {
   try {
     const token = getBearerToken(request);
     const user = await getAuthenticatedUser(token);
-    if (!user) return NextResponse.json({ error: "Please sign in." }, { status: 401 });
+    if (!user || user.is_anonymous) return NextResponse.json({ error: "Please sign in." }, { status: 401 });
     if (!process.env.SUPABASE_SERVICE_ROLE_KEY) return NextResponse.json({ error: "Assignment service unavailable." }, { status: 503 });
     const body = await readJsonObject(request, 48000);
     const db = createSupabaseServerClient(null);
@@ -20,6 +20,7 @@ export async function POST(request: Request) {
         if (!Number.isFinite(date.getTime()) || date.toISOString().slice(0, 10) !== dueDate) throw new ApiInputError("Invalid due date.");
       }
       const { error } = await db.from("assignments").insert({ user_id: user.id, title, course: "Algebra 1", due_date: dueDate || null });
+      if (isWriteLimitError(error)) return NextResponse.json({ error: "Daily assignment limit reached. Please try again tomorrow." }, { status: 429 });
       if (error) return NextResponse.json({ error: "Could not save assignment." }, { status: 500 });
       return NextResponse.json({ ok: true }, { status: 201 });
     }
@@ -32,6 +33,7 @@ export async function POST(request: Request) {
       if (lookupError) return NextResponse.json({ error: "Could not check assignment." }, { status: 500 });
       if (!assignment) return NextResponse.json({ error: "Assignment not found." }, { status: 404 });
       const { data, error } = await db.from("assignment_problems").insert({ user_id: user.id, assignment_id: assignmentId, question, attempt: attempt || null }).select("id, user_id, assignment_id, question, attempt, created_at").single();
+      if (isWriteLimitError(error)) return NextResponse.json({ error: "Daily problem limit reached. Please try again tomorrow." }, { status: 429 });
       if (error) return NextResponse.json({ error: error.code === "23505" ? "That problem is already saved." : "Could not save problem." }, { status: error.code === "23505" ? 409 : 500 });
       return NextResponse.json({ data }, { status: 201 });
     }

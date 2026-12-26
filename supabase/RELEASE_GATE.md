@@ -44,3 +44,7 @@ Framework/security upgrades must be staged independently; pin the reviewed Next.
 ## Phase 1B.5 operational assurance
 
 Use [the owner-only operations runbook](OPERATIONS_RUNBOOK.md) for financial snapshots, reconciliation, stop procedures and release criteria. No public monitoring API or scheduled jobs; configure alert delivery and operator accountability only after approval. The 80% warning is an initial threshold, not authorization to increase the budget.
+
+## Phase 1B.6 security readiness
+
+See [Phase 1B.6 security readiness checklist](../docs/phase-1b6-security-readiness.md). Non-AI database write limits and privacy-minimized signed-in feedback are now required. Production activation remains blocked pending end-to-end identity tests, retention approval, real backup restore, alert delivery, and capped provider verification.
