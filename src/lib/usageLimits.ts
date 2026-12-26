@@ -16,14 +16,21 @@ export function getBearerToken(request: Request) {
 export async function getAuthenticatedUser(accessToken: string | null) {
   if (!accessToken) return null;
 
-  const supabase = createSupabaseServerClient(accessToken);
+  // Use the verified user token and public key for both checks; never make
+  // the session check as service_role or trust a locally decoded JWT.
+  const {url,anonKey}=serverSupabaseConfig(deploymentMode(process.env),process.env.NEXT_PUBLIC_SUPABASE_URL,process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY,process.env.SUPABASE_SERVICE_ROLE_KEY);
+  const supabase=createClient(url,anonKey,{
+    auth:{persistSession:false,autoRefreshToken:false},
+    global:{headers:{Authorization:`Bearer ${accessToken}`}}
+  });
   const {
     data: { user },
     error,
   } = await supabase.auth.getUser(accessToken);
 
-  if (error || !user) return null;
-
+  if (error || !user || user.is_anonymous) return null;
+  const {data:active,error:sessionError}=await supabase.rpc('stepwise_session_active');
+  if (sessionError || active!==true) return null;
   return user;
 }
 

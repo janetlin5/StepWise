@@ -123,3 +123,24 @@ test('health check is preview-only and does not touch network on wrong configura
     Object.assign(process.env,saved);
   }
 });
+
+test('authenticated server requests require the live user session RPC with only public key',async()=>{
+ const saved={...process.env};
+ try {
+  Object.assign(process.env,{VERCEL:'1',VERCEL_ENV:'preview',NEXT_PUBLIC_SUPABASE_URL:staging,NEXT_PUBLIC_SUPABASE_ANON_KEY:anon,SUPABASE_SERVICE_ROLE_KEY:svc});
+  let active=true, authError=null, rpcError=null, user={id:'verified-user',is_anonymous:false},calls=[];
+  const mod=load('src/lib/usageLimits.ts',id=>id==='./deploymentIsolation'?g:id==='@supabase/supabase-js'?{createClient:(url,key,opts)=>{
+   calls.push(['client',url,key,opts.global.headers.Authorization]);
+   return {auth:{getUser:async token=>{calls.push(['getUser',token]);return {data:{user},error:authError};}},rpc:async name=>{calls.push(['rpc',name]);return {data:active,error:rpcError};}};
+  }}:require(id));
+  assert.equal((await mod.getAuthenticatedUser('fixture-token')).id,'verified-user');
+  assert.deepEqual(calls,[['client',staging,anon,'Bearer fixture-token'],['getUser','fixture-token'],['rpc','stepwise_session_active']]);
+  active=false;assert.equal(await mod.getAuthenticatedUser('fixture-token'),null);
+  active=true;rpcError={code:'unavailable'};assert.equal(await mod.getAuthenticatedUser('fixture-token'),null);
+  rpcError=null;user={id:'fixture',is_anonymous:true};calls=[];assert.equal(await mod.getAuthenticatedUser('fixture-token'),null);assert.equal(calls.some(c=>c[0]==='rpc'),false);
+  user={id:'fixture'};authError={code:'bad'};calls=[];assert.equal(await mod.getAuthenticatedUser('fixture-token'),null);assert.equal(calls.some(c=>c[0]==='rpc'),false);
+ } finally {
+  for(const key of Object.keys(process.env))if(!(key in saved))delete process.env[key];
+  Object.assign(process.env,saved);
+ }
+});

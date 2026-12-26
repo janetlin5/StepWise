@@ -245,3 +245,10 @@ test('feedback page path and error classification reject identifiers and unrelat
  assert.equal(api.isWriteLimitError({code:'P0001',details:'stepwise_write_limit'}),true);
  assert.equal(api.isWriteLimitError({code:'P0001',details:'another error'}),false);
 });
+
+test('body reader bounds empty-chunk fragmentation independent of bytes',async()=>{
+ let n=0,cancelled=false;
+ const body=new ReadableStream({pull(controller){if(n++<16385)controller.enqueue(new Uint8Array(0));else controller.close();},cancel(){cancelled=true;}});
+ await assert.rejects(api.readJsonObject(new Request('https://example.com/api',{method:'POST',body,duplex:'half'}),100,[],10000),{status:413});
+ assert.equal(cancelled,true);
+});

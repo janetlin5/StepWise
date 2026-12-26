@@ -186,10 +186,14 @@ export async function readJsonObject(
     timer = setTimeout(() => reject(new ApiInputError('Request body timed out.', 408)), timeoutMs);
   });
   let total = 0;
+  let chunkCount = 0;
   try {
     while (true) {
       const { value, done } = await Promise.race([reader.read(), deadline]);
       if (done) break;
+      // Bound array entries and pending deadline reactions even for tiny/empty chunks.
+      if (++chunkCount > 16384) throw tooLarge();
+      if (value.byteLength===0) continue;
       total += value.byteLength;
       if (total > maxBytes) {
         void reader.cancel().catch(() => {});

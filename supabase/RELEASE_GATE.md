@@ -48,3 +48,6 @@ Use [the owner-only operations runbook](OPERATIONS_RUNBOOK.md) for financial sna
 ## Phase 1B.6 security readiness
 
 See [Phase 1B.6 security readiness checklist](../docs/phase-1b6-security-readiness.md). Non-AI database write limits and privacy-minimized signed-in feedback are now required. Production activation remains blocked pending end-to-end identity tests, retention approval, real backup restore, alert delivery, and capped provider verification.
+
+## Phase 1B.6A live-session gate
+Account APIs must authenticate through getUser and the user-bound live-session RPC; browser reads enforce restrictive live-session RLS. CI covers positive ownership and synthetic session revocation; live authentication/sign-out with disposable identities, actual backup restore, alert delivery and provider pilot remain separate release gates.
