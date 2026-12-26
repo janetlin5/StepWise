@@ -54,13 +54,102 @@ async function ownership(a, b) {
 async function revoke(session) {
   return request('/auth/v1/logout?scope=local',{method:'POST',token:session.access});
 }
+
+// Deployment-specific protection link, never a project-wide bypass. No user
+// token is sent to Vercel until the pinned preview passes staging health.
+const PREVIEW = 'https://stepwise-axbndpsi2-janet-s-projects1.vercel.app';
+const cookies = new Map();
+async function previewBootstrap() {
+  const value=process.env.STEPWISE_PREVIEW_SHARE_URL;
+  check(value,'Missing deployment-specific preview share secret');
+  let url;
+  try { url=new URL(value); } catch { throw new TestFailure('Invalid preview share URL'); }
+  check(url.origin===PREVIEW && !url.username && !url.password && !url.hash && url.pathname==='/' && url.searchParams.has('__vercel_share') && [...url.searchParams.keys()].every(k=>k==='__vercel_share') && url.searchParams.getAll('__vercel_share').length===1 && url.searchParams.get('__vercel_share'),'Unexpected preview share URL (pinned deployment only)');
+  for(let i=0;i<5;i++) {
+    const r=await fetch(url,{headers:{cookie:[...cookies.values()].join('; ')},redirect:'manual',signal:AbortSignal.timeout(15000)});
+    for(const cookie of r.headers.getSetCookie()) {
+      const pair=cookie.split(';',1)[0], name=pair.split('=',1)[0];
+      cookies.set(name,pair);
+    }
+    await r.body?.cancel();
+    if(r.status>=300 && r.status<400) {
+      const next=new URL(r.headers.get('location')||'',url);
+      check(next.origin===PREVIEW && !next.username && !next.password && !next.hash,'Off-preview redirect refused');
+      url=next;
+      continue;
+    }
+    check(r.status===200,'Preview protection access failed (HTTP '+r.status+')');
+    break;
+  }
+  const r=await preview('/api/preview-health');
+  check(r.status===200 && r.json?.ok===true && r.json.environment==='preview' && r.json.database==='staging' && r.json.paidAi==='disabled','Pinned preview health/isolation failed');
+  pass('Pinned protected preview healthy; staging only; paid AI disabled');
+}
+async function preview(path,{token,method='GET',body,origin=PREVIEW}={}) {
+  const url=new URL(path,PREVIEW);
+  check(url.origin===PREVIEW && ['/api/preview-health','/api/conversations'].includes(url.pathname),'Preview endpoint refused');
+  const headers={accept:'application/json',cookie:[...cookies.values()].join('; ')};
+  if(token) headers.authorization='Bearer '+token;
+  if(method!=='GET') headers.origin=origin;
+  if(body!==undefined) headers['content-type']='application/json';
+  const response=await fetch(url,{method,headers,body:body===undefined?undefined:JSON.stringify(body),redirect:'error',signal:AbortSignal.timeout(15000)});
+  let json=null;
+  try { if(response.headers.get('content-type')?.includes('application/json')) json=await response.json(); else await response.body?.cancel(); } catch {}
+  return {status:response.status,json,cache:response.headers.get('cache-control')||''};
+}
+const endpoint='/api/conversations';
+const detail=(id)=>endpoint+'?sessionId='+id;
+const statusUpdate=(token,id,status,origin)=>preview(endpoint,{token,method:'PATCH',body:{sessionId:id,status},origin});
+const privateRead=(r)=>r.cache.includes('private') && r.cache.includes('no-store');
+async function verifyStatus(session,id,expected) {
+  for(const [table,column] of [['learning_sessions','status'],['sessions','completion_status']]) {
+    const r=await request('/rest/v1/'+table+'?select=id,'+column+'&id=eq.'+id,{token:session.access});
+    check(r.status===200 && Array.isArray(r.json) && r.json.length===1 && r.json[0].id===id && r.json[0][column]===expected,'Atomic status evidence failed: '+table);
+  }
+}
+async function previewOwnership(a,b) {
+  const anonymous=await preview(endpoint);
+  check(anonymous.status===401 && typeof anonymous.json?.message==='string','Unauthenticated application read not denied');
+  pass('Vercel application rejects unauthenticated reads');
+  for(const [owner,account,other] of [[a,accounts[0],accounts[1]],[b,accounts[1],accounts[0]]]) {
+    const list=await preview(endpoint,{token:owner.access});
+    check(list.status===200 && privateRead(list) && Array.isArray(list.json?.conversations) && list.json.conversations.some(x=>x.id===account.session) && !list.json.conversations.some(x=>x.id===other.session),'Preview list ownership/no-store failed');
+    const own=await preview(detail(account.session),{token:owner.access});
+    check(own.status===200 && privateRead(own) && own.json?.session?.id===account.session,'Preview detail ownership/no-store failed');
+    const cross=await preview(detail(other.session),{token:owner.access});
+    const missing=await preview(detail('1b6a0000-0000-4000-8000-000000000099'),{token:owner.access});
+    check(cross.status===404 && missing.status===404 && cross.json?.message===missing.json?.message,'Preview cross-account read boundary failed');
+    await verifyStatus(owner,account.session,'active');
+  }
+  pass('Both Vercel accounts: own list/detail, no-store and foreign/unknown 404');
+  for(const [owner,account,other] of [[a,accounts[0],accounts[1]],[b,accounts[1],accounts[0]]]) {
+    const foreign=await statusUpdate(owner.access,other.session,'completed');
+    const missing=await statusUpdate(owner.access,'1b6a0000-0000-4000-8000-000000000099','completed');
+    check(foreign.status===404 && missing.status===404 && foreign.json?.message===missing.json?.message,'Cross-account preview write boundary failed');
+    const rejected=await statusUpdate(owner.access,account.session,'completed','https://example.invalid');
+    check(rejected.status===403 && typeof rejected.json?.message==='string','Cross-origin write not denied');
+    try {
+      const changed=await statusUpdate(owner.access,account.session,'completed');
+      check(changed.status===200 && typeof changed.json?.message==='string','Owner preview status write failed');
+      await verifyStatus(owner,account.session,'completed');
+    } finally {
+      const restored=await statusUpdate(owner.access,account.session,'active');
+      check(restored.status===200,'Fixture status reset failed');
+      await verifyStatus(owner,account.session,'active');
+    }
+  }
+  pass('Both accounts: cross-account/cross-origin denial, owner atomic write and fixture reset');
+}
+
 async function run() {
+  await previewBootstrap();
   const a=await signIn(accounts[0]), b=await signIn(accounts[1]);
   check(a.user!==b.user && a.session!==b.session,'Expected independent accounts and sessions');
   pass('Two real confirmed staging logins');
   for(const s of [a,b]) {const r=await rpc(s.access);check(r.status===200 && r.json===true,'Live session not recognized');}
   pass('Both real sessions accepted by PostgREST RPC');
   await ownership(a,b);
+  await previewOwnership(a,b);
   const unauth=await rpc(undefined);
   check([401,403,404].includes(unauth.status),'Anonymous RPC not rejected'); 
   const parts=a.access.split('.');
@@ -78,6 +167,12 @@ async function run() {
     check((r.status===200 && Array.isArray(r.json) && r.json.length===0) || [401,403].includes(r.status),'Revoked token could read '+table);
   }
   pass('Real sign-out blocks still-unexpired token on RPC and student reads');
+  const revokedRead=await preview(detail(accounts[0].session),{token:a.access});
+  const revokedWrite=await statusUpdate(a.access,accounts[0].session,'completed');
+  check(revokedRead.status===401 && revokedWrite.status===401 && revokedRead.json?.message && revokedWrite.json?.message,'Revoked token accepted by Vercel API');
+  const unaffected=await preview(detail(accounts[1].session),{token:b.access});
+  check(unaffected.status===200 && unaffected.json?.session?.id===accounts[1].session,'Other account Vercel read affected by logout');
+  pass('Vercel denies revoked-token read and write; other account remains valid');
   const refresh=await request('/auth/v1/token?grant_type=refresh_token',{method:'POST',body:{refresh_token:a.refresh}});
   check([400,401,403].includes(refresh.status),'Revoked refresh token not rejected');
   pass('Revoked refresh token denied');
@@ -92,6 +187,10 @@ async function run() {
   check((old.status===200 && old.json===false) || [401,403].includes(old.status),'Old session restored after relogin');
   pass('Fresh login restores only new session');
   await ownership(fresh,b);
+  const freshRead=await preview(detail(accounts[0].session),{token:fresh.access});
+  const oldRead=await preview(detail(accounts[0].session),{token:a.access});
+  check(freshRead.status===200 && freshRead.json?.session?.id===accounts[0].session && oldRead.status===401,'Vercel session relogin boundary failed');
+  pass('Vercel fresh login accepted; revoked old session still denied');
 }
 let failed=false;
 try { await run(); }
