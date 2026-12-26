@@ -70,3 +70,58 @@ test('all guarded routes run admission before reading bodies, auth or provider w
   if(name!=='preview-health')assert.ok(body.indexOf('admitVerifiedAccount(')>body.indexOf('await getAuthenticatedUser('),name+method);
  }
 });
+
+test('approved account limits are exact while network and body ceilings remain unchanged',()=>{
+ assert.deepEqual(api.REQUEST_LIMITS,{
+  'demo-help':{network:120,account:15,bytes:256000},
+  'analyze-homework':{network:60,account:5,bytes:4400000},
+  'assignments':{network:180,account:20,bytes:48000},
+  'feedback':{network:60,account:5,bytes:32000},
+  'conversation-read':{network:240,account:60,bytes:0},
+  'conversation-write':{network:120,account:30,bytes:8000},
+  'preview-health':{network:60,account:0,bytes:0}
+ });
+ const signals=api.createAdmissionTelemetry(()=>0,()=>{});
+ for(const [route,limits] of Object.entries(api.REQUEST_LIMITS)){
+  if(!limits.account)continue;
+  const g=api.createRequestLimiter(()=>0);
+  for(let i=0;i<limits.account;i++)assert.equal(api.admitVerifiedAccount(route,'a',hosted,g,signals),null);
+  assert.equal(api.admitVerifiedAccount(route,'a',hosted,g,signals).status,429);
+  assert.equal(api.admitVerifiedAccount(route,'b',hosted,g,signals),null);
+ }
+});
+test('synthetic shared school IP: 30 distinct accounts, 8 requests each across routes',()=>{
+ const g=api.createRequestLimiter(()=>0),signals=api.createAdmissionTelemetry(()=>0,()=>{});
+ const headers={'x-vercel-forwarded-for':'192.0.2.10'};
+ const mix=['demo-help','demo-help','analyze-homework','assignments','conversation-read','conversation-read','conversation-read','conversation-write'];
+ for(let i=0;i<30;i++)for(const route of mix){
+  assert.equal(api.preflightRequest(request(headers),route,hosted,g,signals),null);
+  assert.equal(api.admitVerifiedAccount(route,'student-'+i,hosted,g,signals),null);
+ }
+ assert.equal(30*mix.length,240);
+});
+test('independent instance counters demonstrate local limit is not global',()=>{
+ const a=api.createRequestLimiter(()=>0),b=api.createRequestLimiter(()=>0),signals=api.createAdmissionTelemetry(()=>0,()=>{});
+ for(const g of [a,b])for(let i=0;i<5;i++)assert.equal(api.admitVerifiedAccount('analyze-homework','same-student',hosted,g,signals),null);
+ for(const g of [a,b])assert.equal(api.admitVerifiedAccount('analyze-homework','same-student',hosted,g,signals).status,429);
+});
+test('denial signals are coarse, bounded, reset and exclude caller data',()=>{
+ let now=0;const events=[],g=api.createRequestLimiter(()=>now),signals=api.createAdmissionTelemetry(()=>now,e=>events.push(e));
+ const headers={'x-vercel-forwarded-for':'192.0.2.11','authorization':'Bearer private-test-token'};
+ for(let i=0;i<1100;i++)api.admitVerifiedAccount('feedback','private-account-id',hosted,g,signals);
+ assert.deepEqual(events.map(e=>e.count_at_least),[1,10,100,1000]);
+ assert.deepEqual(events[0],{event:'stepwise.request_admission',route:'feedback',reason:'account_limit',count_at_least:1,window_seconds:60});
+ api.preflightRequest(request({...headers,authorization:'Basic private-test-token'}),'feedback',hosted,g,signals);
+ assert.equal(events.at(-1).reason,'invalid_authorization');
+ assert.doesNotMatch(JSON.stringify(events),/private|192\.0\.2\.11/);
+ const n=events.length;
+ api.preflightRequest(request({authorization:'Basic ignored'}),'feedback',{},g,signals);assert.equal(events.length,n);
+ now=60000;
+ api.preflightRequest(request({authorization:'Basic ignored'}),'feedback',hosted,g,signals);assert.equal(events.at(-1).count_at_least,1);
+});
+test('telemetry sink failure never permits or blocks a request differently',()=>{
+ const g=api.createRequestLimiter(()=>0),signals=api.createAdmissionTelemetry(()=>0,()=>{throw Error('sink failed');});
+ for(let i=0;i<5;i++)assert.equal(api.admitVerifiedAccount('feedback','a',hosted,g,signals),null);
+ assert.equal(api.admitVerifiedAccount('feedback','a',hosted,g,signals).status,429);
+ assert.equal(api.preflightRequest(request({authorization:'Basic test'}),'feedback',hosted,g,signals).status,401);
+});
