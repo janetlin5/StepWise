@@ -70,6 +70,8 @@ jobs:
             psql -X -v ON_ERROR_STOP=1 -d "$db" -f supabase/tests/live_session_boundary_regression.sql
             psql -X -v ON_ERROR_STOP=1 -d "$db" -f supabase/tests/live_session_revocation_regression.sql
             psql -X -v ON_ERROR_STOP=1 -d "$db" -f supabase/migrations/20261226212551_stepwise_1b6e_registered_dispatch_concurrency.sql
+            psql -X -v ON_ERROR_STOP=1 -d "$db" -f supabase/tests/pending_1b6f_index_consolidation.sql
+            psql -X -v ON_ERROR_STOP=1 -d "$db" -f supabase/tests/index_consolidation_regression.sql
             pg_dump --schema-only --no-owner --schema=public --schema=stepwise_private --schema=stepwise_usage --schema=stepwise_auth --schema=auth "$db" | sed '/^\\restrict /d; /^\\unrestrict /d' > "$db.sql"
           done
           diff -u stepwise_hardened.sql stepwise_hardened_replay.sql
@@ -123,7 +125,7 @@ jobs:
           node-version: '22'
           cache: npm
       - run: npm ci
-      - name: Dependency security gate (high/critical)
-        run: npm audit --audit-level=high
+      - name: Dependency security gate (all known severities)
+        run: npm audit --audit-level=low
       - run: npx tsc --noEmit
       - run: node --test tests/*.test.mjs
