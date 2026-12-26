@@ -46,7 +46,7 @@ jobs:
           psql -X -v ON_ERROR_STOP=1 -d stepwise_replay -f supabase/tests/auth_fixture.sql
           psql -X -v ON_ERROR_STOP=1 -d stepwise_replay -f supabase/tests/pre_1a_baseline.sql
           for migration in supabase/migrations/*.sql; do
-            if [ "$migration" = "supabase/migrations/20261226015135_stepwise_1b4b1_fenced_pricing_correlation.sql" ] || [ "$migration" = "supabase/migrations/20261226015922_stepwise_1b5_operational_assurance.sql" ] || [ "$migration" = "supabase/migrations/20261226031245_stepwise_1b6_write_abuse_privacy.sql" ] || [ "$migration" = "supabase/migrations/20261226033546_stepwise_1b6_atomic_conversation_status.sql" ] || [ "$migration" = "supabase/migrations/20261226033726_stepwise_1b6_feedback_unlink_scrub.sql" ] || [ "$migration" = "supabase/migrations/20261226034355_stepwise_1b6a_live_session_boundary.sql" ] || [ "$migration" = "supabase/migrations/20261226212551_stepwise_1b6e_registered_dispatch_concurrency.sql" ] || [ "$migration" = "supabase/migrations/20261226214323_stepwise_1b6f_index_consolidation.sql" ]; then continue; fi
+            if [ "$migration" = "supabase/migrations/20261226015135_stepwise_1b4b1_fenced_pricing_correlation.sql" ] || [ "$migration" = "supabase/migrations/20261226015922_stepwise_1b5_operational_assurance.sql" ] || [ "$migration" = "supabase/migrations/20261226031245_stepwise_1b6_write_abuse_privacy.sql" ] || [ "$migration" = "supabase/migrations/20261226033546_stepwise_1b6_atomic_conversation_status.sql" ] || [ "$migration" = "supabase/migrations/20261226033726_stepwise_1b6_feedback_unlink_scrub.sql" ] || [ "$migration" = "supabase/migrations/20261226034355_stepwise_1b6a_live_session_boundary.sql" ] || [ "$migration" = "supabase/migrations/20261226212551_stepwise_1b6e_registered_dispatch_concurrency.sql" ] || [ "$migration" = "supabase/migrations/20261226214323_stepwise_1b6f_index_consolidation.sql" ] || [ "$migration" = "supabase/migrations/20261226215118_stepwise_1b6g_fk_access_paths.sql" ]; then continue; fi
             psql -X -v ON_ERROR_STOP=1 -d stepwise_replay -f "$migration"
           done
           for db in stepwise_test stepwise_replay; do
@@ -74,10 +74,10 @@ jobs:
             psql -X -v ON_ERROR_STOP=1 -d "$db" -f supabase/tests/index_consolidation_regression.sql
             if [ "$db" = stepwise_hardened ]; then
               createdb -T "$db" stepwise_fk_test
-              PGDATABASE=stepwise_fk_test bash supabase/tests/fk_scale_regression.sh supabase/tests/pending_1b6g_fk_access_paths.sql
+              PGDATABASE=stepwise_fk_test bash supabase/tests/fk_scale_regression.sh supabase/migrations/20261226215118_stepwise_1b6g_fk_access_paths.sql
               dropdb stepwise_fk_test
             fi
-            psql -X -v ON_ERROR_STOP=1 -d "$db" -f supabase/tests/pending_1b6g_fk_access_paths.sql
+            psql -X -v ON_ERROR_STOP=1 -d "$db" -f supabase/migrations/20261226215118_stepwise_1b6g_fk_access_paths.sql
             psql -X -v ON_ERROR_STOP=1 -d "$db" -f supabase/tests/restricted_table_regression.sql
             pg_dump --schema-only --no-owner --schema=public --schema=stepwise_private --schema=stepwise_usage --schema=stepwise_auth --schema=auth "$db" | sed '/^\\restrict /d; /^\\unrestrict /d' > "$db.sql"
           done
