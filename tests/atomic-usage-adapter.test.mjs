@@ -165,3 +165,14 @@ test('measured model context overrun is reconciled and blocks subsequent calls',
  await scope.call(provider,props);await assert.rejects(scope.call(provider,props));await scope.finish();
  assert.equal(calls,1);assert.equal(h.actions.at(-1).p_actual,1021);
 });
+
+test('hash emitted by real parser is accepted, invalid encoding fails before reservation',async()=>{
+ const approved=readPricingPolicy(JSON.stringify({version:policy.version,models:policy.models}),['mock']);
+ const actions=[];
+ const scope=await beginUsageScope({policy:approved,maxCalls:1,maxOutputTokens:100,rpc:async a=>{actions.push(a);return {decision:a.p_action==='reserve'?'reserved':'released'};}});
+ await scope.finish();
+ assert.deepEqual(actions.map(a=>a.p_action),['reserve','release']);
+ for(const approvalHash of ['', 'x'+'ab'.repeat(32), 'ab'.repeat(32)]){
+  await assert.rejects(beginUsageScope({policy:{...approved,approvalHash},maxCalls:1,maxOutputTokens:100,rpc:async()=>{throw Error('must not reserve')}}),e=>e.status===503);
+ }
+});

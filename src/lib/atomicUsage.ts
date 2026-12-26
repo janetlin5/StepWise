@@ -80,7 +80,7 @@ export async function prepareAtomicUsage(input: Prepare) {
 export async function beginUsageScope({rpc,policy,maxCalls,maxOutputTokens,forcedModel}:{
   rpc:Rpc;policy:Policy;maxCalls:number;maxOutputTokens:number;forcedModel?:string;
 }) {
-  if (!integer(maxCalls,1,5) || !integer(maxOutputTokens,1,10000) || !/^\\\\x[0-9a-f]{64}$/.test(policy.approvalHash) || !Object.keys(policy.models).length) throw unavailable();
+  if (!integer(maxCalls,1,5) || !integer(maxOutputTokens,1,10000) || typeof policy.approvalHash!=="string" || !policy.approvalHash.startsWith("\\x") || !/^[0-9a-f]{64}$/.test(policy.approvalHash.slice(2)) || !Object.keys(policy.models).length) throw unavailable();
   // Reserve a conservative maximum for every permitted subcall, then settle
   // against measured token usage. The pricing policy must pin a verified model
   // context ceiling, response model IDs and rates before enabling paid traffic.
