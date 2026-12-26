@@ -65,7 +65,11 @@ async function previewBootstrap() {
   check(value,'Missing deployment-specific preview share secret');
   let url;
   try { url=new URL(value); } catch { throw new TestFailure('Invalid preview share URL'); }
-  check(ALLOWED_PREVIEW_ORIGINS.has(url.origin) && !url.username && !url.password && !url.hash && url.pathname==='/' && url.searchParams.has('_vercel_share') && [...url.searchParams.keys()].every(k=>k==='_vercel_share') && url.searchParams.getAll('_vercel_share').length===1 && url.searchParams.get('_vercel_share'),'Unexpected preview share URL (pinned deployment only)');
+  check(url.origin!=='https://stepwise-axbndpsi2-janet-s-projects1.vercel.app','Secret still targets retired preview; use the newer deployment share link');
+  check(ALLOWED_PREVIEW_ORIGINS.has(url.origin),'Secret hostname is not an approved staging preview');
+  check(!url.username && !url.password && !url.hash && url.pathname==='/','Secret must be a root preview share URL without embedded credentials or fragment');
+  check(url.searchParams.getAll('_vercel_share').length===1 && url.searchParams.get('_vercel_share'),'Secret is missing the private Vercel share parameter');
+  check([...url.searchParams.keys()].every(k=>k==='_vercel_share'),'Secret contains unexpected query parameters');
   PREVIEW=url.origin;
   for(let i=0;i<5;i++) {
     const r=await fetch(url,{headers:{cookie:[...cookies.values()].join('; ')},redirect:'manual',signal:AbortSignal.timeout(15000)});
