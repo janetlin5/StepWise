@@ -1,5 +1,5 @@
 import "server-only";
-import { createHmac } from "node:crypto";
+import { createHash, createHmac } from "node:crypto";
 import type OpenAI from "openai";
 import { createSupabaseServerClient, type UsageEventType } from "./usageLimits";
 
@@ -13,7 +13,7 @@ type Rate = {
   outputMicrousdPerMillion: number;
   responseModels: string[];
 };
-type Policy = {version: string; models: Record<string, Rate>};
+type Policy = {version: string; approvalHash: string; models: Record<string, Rate>};
 type Decision = {decision: string; status?: string; used?: number};
 type Rpc = (args: Record<string, unknown>) => Promise<Decision>;
 const unavailable = () => new AtomicUsageError("AI usage protection is unavailable. Please try again later.");
@@ -30,7 +30,8 @@ const usd = (input: number, cached: number, output: number, rate: Rate) => {
 };
 export function readPricingPolicy(raw: string | undefined, allowedModels: string[]): Policy {
   try {
-    const p: unknown = JSON.parse(raw ?? "");
+    if(!raw || !allowedModels.length || allowedModels.some(name=>typeof name!=="string" || !name || name.length>128)) throw unavailable();
+    const p: unknown = JSON.parse(raw);
     if (!obj(p) || typeof p.version !== "string" || !/^[a-zA-Z0-9._-]{1,64}$/.test(p.version) || !obj(p.models)) throw unavailable();
     const rates: Record<string, Rate> = Object.create(null);
     for (const name of allowedModels) {
@@ -41,10 +42,11 @@ export function readPricingPolicy(raw: string | undefined, allowedModels: string
         || !integer(r.outputMicrousdPerMillion,1,1000000000000)
         || !integer(r.cachedInputMicrousdPerMillion,0,r.inputMicrousdPerMillion)
         || !Array.isArray(r.responseModels) || !r.responseModels.length
+        || new Set(r.responseModels).size!==r.responseModels.length
         || r.responseModels.some(x => typeof x !== "string" || !x || x.length>128)) throw unavailable();
       rates[name] = r as Rate;
     }
-    return {version:p.version,models:rates};
+    return {version:p.version,approvalHash:"\\x"+createHash("sha256").update(raw,"utf8").digest("hex"),models:rates};
   } catch { throw unavailable(); }
 }
 
@@ -62,13 +64,14 @@ export async function prepareAtomicUsage(input: Prepare) {
   }
   const policy = readPricingPolicy(process.env.STEPWISE_AI_COST_POLICY_JSON,input.models);
   const fingerprint = "\\x"+createHmac("sha256",Buffer.from(key,"base64url"))
-    .update(JSON.stringify([input.userId,requestId.toLowerCase(),input.eventType,policy.version,input.models,input.payload]))
+    .update(JSON.stringify([input.userId,requestId.toLowerCase(),input.eventType,policy.version,policy.approvalHash,input.models,input.payload]))
     .digest("hex");
   const client = createSupabaseServerClient(null);
   const rpc: Rpc = async (args) => {
-    const {data,error} = await client.rpc("stepwise_transition_usage",{
-      p_user_id:input.userId,p_request_id:requestId,p_event_type:input.eventType,p_fingerprint:fingerprint,...args
-    });
+    const shared={p_request_id:requestId,p_event_type:input.eventType,p_fingerprint:fingerprint};
+    const {data,error} = args.p_action==="dispatch"
+      ? await client.rpc("stepwise_authorize_ai_dispatch",{...shared,p_actor_id:input.userId,p_guest:false,...args})
+      : await client.rpc("stepwise_transition_usage",{...shared,p_user_id:input.userId,...args});
     if (error || !obj(data) || typeof data.decision!=="string") throw unavailable();
     return data as Decision;
   };
@@ -77,7 +80,7 @@ export async function prepareAtomicUsage(input: Prepare) {
 export async function beginUsageScope({rpc,policy,maxCalls,maxOutputTokens,forcedModel}:{
   rpc:Rpc;policy:Policy;maxCalls:number;maxOutputTokens:number;forcedModel?:string;
 }) {
-  if (!integer(maxCalls,1,5) || !integer(maxOutputTokens,1,10000)) throw unavailable();
+  if (!integer(maxCalls,1,5) || !integer(maxOutputTokens,1,10000) || !/^\\\\x[0-9a-f]{64}$/.test(policy.approvalHash) || !Object.keys(policy.models).length) throw unavailable();
   // Reserve a conservative maximum for every permitted subcall, then settle
   // against measured token usage. The pricing policy must pin a verified model
   // context ceiling, response model IDs and rates before enabling paid traffic.
@@ -91,42 +94,60 @@ export async function beginUsageScope({rpc,policy,maxCalls,maxOutputTokens,force
   if (admitted.decision!=="reserved") throw unavailable();
 
   let used=admitted.used;
-  let claimed=false, claimAttempted=false, uncertain=false, inFlight=false, abandoned=false;
+  let claimed=false, claimAttempted=false, uncertain=false, inFlight=false, abandoned=false, blocked=false;
   let calls=0, inputTokens=0, outputTokens=0, actual=0;
   let finalizing: Promise<void>|undefined;
-  const collect=(response: unknown, rate: Rate) => {
+  const collect=(response: unknown, rate: Rate, outputLimit:number) => {
     if (!obj(response) || typeof response.model!=="string" || !rate.responseModels.includes(response.model) || !obj(response.usage)) throw unavailable();
     const u=response.usage, p=u.prompt_tokens, c=u.completion_tokens;
     const cached=obj(u.prompt_tokens_details)?u.prompt_tokens_details.cached_tokens??0:0;
     if (!integer(p,0,100000000) || !integer(c,0,100000000) || !integer(cached,0,p)) throw unavailable();
     inputTokens+=p;outputTokens+=c;actual+=usd(p,cached,c,rate);
     if (!Number.isSafeInteger(actual)) throw unavailable();
+    // Measured overrun is still settled; it must never authorize another subcall.
+    if(p>rate.maxInputTokens || c>outputLimit) blocked=true;
   };
   const call=async (create:(p:Record<string,unknown>,o?:unknown)=>Promise<unknown>, params:Record<string,unknown>,options?:unknown) => {
-    if (finalizing || uncertain || abandoned || inFlight || calls>=maxCalls || actual>estimate) throw unavailable();
+    if (finalizing || uncertain || abandoned || blocked || inFlight || calls>=maxCalls || actual>estimate) throw unavailable();
     if(forcedModel) params={...params,model:forcedModel,max_completion_tokens:Math.min(typeof params.max_completion_tokens==="number"?params.max_completion_tokens:maxOutputTokens,maxOutputTokens)};
     const model=params.model;
     if (typeof model!=="string" || !Object.hasOwn(policy.models,model)) throw unavailable();
     const rate=policy.models[model];
     const output=params.max_completion_tokens??maxOutputTokens;
-    if (!integer(output,1,maxOutputTokens) || params.max_tokens!==undefined) throw unavailable();
+    if (!integer(output,1,maxOutputTokens) || params.max_tokens!==undefined || (params.n!==undefined && params.n!==1)) throw unavailable();
+    // A second, server-side bound covers constructed prompts as well as raw requests.
+    // Provider context/pricing ceilings remain separately approved in the database.
+    if(Buffer.byteLength(JSON.stringify(params),"utf8")>5_000_000) throw new AtomicUsageError("Tutoring input is too large.",413);
+    // Conservative incremental bound; never dispatch a call outside the reserved envelope.
+    const nextCeiling=usd(rate.maxInputTokens,0,output,rate);
+    if(actual+nextCeiling>estimate) {blocked=true;throw unavailable();}
     inFlight=true;
+    let authorized=false;
     try {
-      if (!claimed) {
-        claimAttempted=true;
-        const result=await rpc({p_action:"claim",p_provider:"openai",p_model:model});
-        if (result.decision!=="claimed") {
-          // Never take over a reservation marked as another execution's work.
-          if(result.decision==="expired" || result.decision==="budget_exceeded") claimAttempted=false;
-          else abandoned=true;
-          throw unavailable();
+      // Each call (including the first claim) needs one fresh database admission.
+      // A timeout is ambiguous; do not retry or assume the admission did not occur.
+      const priorClaimed=claimed;
+      claimAttempted=true;
+      const result=await rpc({p_action:"dispatch",p_ordinal:calls+1,p_estimate:nextCeiling,
+        p_provider:"openai",p_model:model,p_policy_version:policy.version,p_policy_sha256:policy.approvalHash});
+      if(result.decision!=="authorized"){
+        blocked=true;
+        if(["disabled","policy_unavailable","expired","budget_exceeded","limit_exceeded"].includes(result.decision)){
+          claimAttempted=priorClaimed;
+          // Known rejection: no provider dispatch occurred for this subcall.
+          // Existing measured calls remain eligible for settlement.
+          throw new AtomicUsageError("AI tutoring is temporarily unavailable.",503);
         }
-        claimed=true;
+        if(!priorClaimed && ["replay","conflict","invalid_state"].includes(result.decision)) abandoned=true;
+        else uncertain=true;
+        throw unavailable();
       }
+      authorized=true;
+      claimed=true;
       calls++;
       const response=await create({...params,max_completion_tokens:output,
         ...(params.stream===true?{stream_options:{include_usage:true}}:{})},
-        {...(obj(options)?options:{}),maxRetries:0});
+        {...(obj(options)&&options.signal?{signal:options.signal}:{}),timeout:45000,maxRetries:0});
       if (params.stream===true) {
         if (!response || typeof (response as AsyncIterable<unknown>)[Symbol.asyncIterator]!=="function") throw unavailable();
         return (async function*(){
@@ -135,7 +156,7 @@ export async function beginUsageScope({rpc,policy,maxCalls,maxOutputTokens,force
             for await (const chunk of response as AsyncIterable<unknown>) {
               if (obj(chunk) && chunk.usage!=null) {
                 if (measured) throw unavailable();
-                collect(chunk,rate);measured=true;
+                collect(chunk,rate,output);measured=true;
               }
               yield chunk;
             }
@@ -145,11 +166,11 @@ export async function beginUsageScope({rpc,policy,maxCalls,maxOutputTokens,force
           finally { if(!eof || !measured) uncertain=true;inFlight=false; }
         })();
       }
-      collect(response,rate);
+      collect(response,rate,output);
       inFlight=false;
       return response;
     } catch(error) {
-      if(claimAttempted && !abandoned) uncertain=true;
+      if((authorized || (claimAttempted && !blocked)) && !abandoned) uncertain=true;
       inFlight=false;
       throw error;
     }

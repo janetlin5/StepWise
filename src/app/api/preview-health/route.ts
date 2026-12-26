@@ -31,6 +31,11 @@ export async function GET() {
       p_action:"health_probe",p_session_id:null,p_request_id:null,p_event_type:null,p_fingerprint:null,p_network_digest:null,p_network_day:null,
     });
     if (guestProbe.error?.code !== "22023") return response({ok:false},503);
+    const dispatchProbe = await server.rpc("stepwise_authorize_ai_dispatch", {
+      p_action:"health_probe",p_actor_id:null,p_request_id:null,p_guest:null,p_event_type:null,p_fingerprint:null,
+      p_ordinal:null,p_estimate:null,p_provider:null,p_model:null,p_policy_version:null,p_policy_sha256:null,
+    });
+    if(dispatchProbe.error?.code!=="22023") return response({ok:false},503);
     return response({ ok: true, environment: "preview", database: "staging", paidAi: "disabled" }, 200);
   } catch {
     return response({ ok: false }, 503);

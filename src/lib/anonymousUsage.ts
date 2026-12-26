@@ -67,12 +67,13 @@ export async function prepareAnonymousUsage(input:{identity:TrialIdentity;reques
   const model=process.env.STEPWISE_ANON_MODEL;
   if(!model || !process.env.SUPABASE_SERVICE_ROLE_KEY) throw unavailable();
   const policy=readPricingPolicy(process.env.STEPWISE_AI_COST_POLICY_JSON,[model]);
-  const fingerprint="\\x"+digest(key(),"anon-request",JSON.stringify([input.identity.sessionId,requestId.toLowerCase(),input.eventType,policy.version,model,input.payload])).toString("hex");
+  const fingerprint="\\x"+digest(key(),"anon-request",JSON.stringify([input.identity.sessionId,requestId.toLowerCase(),input.eventType,policy.version,policy.approvalHash,model,input.payload])).toString("hex");
   const client=createSupabaseServerClient(null);
   return beginUsageScope({policy,maxCalls:input.maxCalls,maxOutputTokens:input.maxOutputTokens,forcedModel:model,rpc:async args=>{
-    const {data,error}=await client.rpc("stepwise_transition_anonymous_usage",{
-      p_session_id:input.identity.sessionId,p_request_id:requestId,p_event_type:input.eventType,p_fingerprint:fingerprint,
-      p_network_digest:input.identity.networkDigest,p_network_day:input.identity.day,...args});
+    const shared={p_request_id:requestId,p_event_type:input.eventType,p_fingerprint:fingerprint};
+    const {data,error}=args.p_action==="dispatch"
+      ? await client.rpc("stepwise_authorize_ai_dispatch",{...shared,p_actor_id:input.identity.sessionId,p_guest:true,...args})
+      : await client.rpc("stepwise_transition_anonymous_usage",{...shared,p_session_id:input.identity.sessionId,p_network_digest:input.identity.networkDigest,p_network_day:input.identity.day,...args});
     if(error || !data || typeof data.decision!=="string") throw unavailable();
     if(data.decision==="reserved" && (!Number.isInteger(data.used)||data.used<1||data.used>5)) throw unavailable();
     return data;

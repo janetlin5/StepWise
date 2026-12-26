@@ -9,14 +9,14 @@ const js=ts.transpileModule(fs.readFileSync('src/lib/atomicUsage.ts','utf8'),{co
 new Function('exports','require',js)(exports,id=>id==='server-only'?{}:id==='./usageLimits'?{}:require(id));
 const {beginUsageScope,readPricingPolicy}=exports;
 const rate={maxInputTokens:1000,inputMicrousdPerMillion:1000000,cachedInputMicrousdPerMillion:500000,outputMicrousdPerMillion:2000000,responseModels:['mock-1']};
-const policy={version:'test-v1',models:{mock:rate}};
+const policy={version:'test-v1',approvalHash:"\\xabababababababababababababababababababababababababababababababab",models:{mock:rate}};
 const response={model:'mock-1',usage:{prompt_tokens:100,completion_tokens:10,prompt_tokens_details:{cached_tokens:20}}};
 const props={model:'mock',max_completion_tokens:100};
 function harness(overrides={}) {
  const actions=[];
  const rpc=async args=>{
    actions.push(args);
-   return {decision:overrides[args.p_action]??({reserve:'reserved',claim:'claimed',complete:'completed',release:'released',uncertain:'uncertain'})[args.p_action]};
+   return {decision:overrides[args.p_action]??({reserve:'reserved',dispatch:'authorized',complete:'completed',release:'released',uncertain:'uncertain'})[args.p_action]};
  };
  return {actions,start:()=>beginUsageScope({rpc,policy,maxCalls:2,maxOutputTokens:100})};
 }
@@ -28,11 +28,11 @@ test('missing or invalid pricing fails closed; only explicit response models are
 test('reserve precedes provider; charge measured totals once across multiple calls',async()=>{
  const h=harness(),scope=await h.start();
  assert.equal(scope.estimate,2400);
- const call=async(params,opts)=>{assert.equal(h.actions.at(-1).p_action,'claim');assert.equal(opts.maxRetries,0);return response;};
+ const call=async(params,opts)=>{assert.equal(h.actions.at(-1).p_action,'dispatch');assert.equal(opts.maxRetries,0);assert.equal(opts.timeout,45000);return response;};
  await scope.call(call,props);
  await scope.call(call,props);
  await scope.finish();await scope.finish();
- assert.deepEqual(h.actions.map(a=>a.p_action),['reserve','claim','complete']);
+ assert.deepEqual(h.actions.map(a=>a.p_action),['reserve','dispatch','dispatch','complete']);
  assert.deepEqual(h.actions.at(-1),{p_action:'complete',p_actual:220,p_input_tokens:200,p_output_tokens:20});
 });
 test('quota, budget and replay denials do not create a scope',async()=>{
@@ -42,11 +42,11 @@ test('quota, budget and replay denials do not create a scope',async()=>{
   assert.deepEqual(h.actions.map(a=>a.p_action),['reserve']);
  }
 });
-test('failed claim cannot invoke the provider',async()=>{
- const h=harness({claim:'replay'}),scope=await h.start();
+test('failed dispatch cannot invoke the provider',async()=>{
+ const h=harness({dispatch:'replay'}),scope=await h.start();
  let calls=0;await assert.rejects(scope.call(async()=>{calls++;return response},props));
  await scope.finish();assert.equal(calls,0);
- assert.deepEqual(h.actions.map(a=>a.p_action),['reserve','claim']);
+ assert.deepEqual(h.actions.map(a=>a.p_action),['reserve','dispatch']);
 });
 test('unused reservation is released, not consumed',async()=>{
  const h=harness(),scope=await h.start();await scope.finish();
@@ -58,7 +58,7 @@ test('timeouts and missing usage retain budget for reconciliation and block subc
   await assert.rejects(scope.call(provider,props));
   await assert.rejects(scope.call(async()=>response,props));
   await assert.rejects(scope.finish());
-  assert.deepEqual(h.actions.map(a=>a.p_action),['reserve','claim','uncertain']);
+  assert.deepEqual(h.actions.map(a=>a.p_action),['reserve','dispatch','uncertain']);
  }
 });
 test('stream settles using the final usage chunk, and explicitly asks for usage',async()=>{
@@ -81,6 +81,8 @@ test('meter rejects unapproved models, output limits and exhausted subcall ceili
  const provider=async()=>{called++;return response};
  await assert.rejects(scope.call(provider,{...props,model:'unapproved'}));
  await assert.rejects(scope.call(provider,{...props,max_completion_tokens:101}));
+ await assert.rejects(scope.call(provider,{...props,n:2}));
+ await assert.rejects(scope.call(provider,{...props,messages:[{content:'x'.repeat(5_000_001)}]}),e=>e.status===413);
  assert.equal(called,0);
  await scope.call(provider,props);await scope.call(provider,props);
  await assert.rejects(scope.call(provider,props));await scope.finish();
@@ -99,11 +101,11 @@ test('billable routes are wired to atomic meter, not legacy check/insert',()=>{
  assert.equal((browser.match(/"Idempotency-Key": requestId/g)||[]).length,2);
 });
 
-test('claim denied by an intervening budget overage releases unused reservation',async()=>{
- const h=harness({claim:'budget_exceeded'}),scope=await h.start();
+test('dispatch denied by an intervening budget overage releases unused reservation',async()=>{
+ const h=harness({dispatch:'budget_exceeded'}),scope=await h.start();
  await assert.rejects(scope.call(async()=>{throw Error('should not dispatch')},props));
  await scope.finish();
- assert.deepEqual(h.actions.map(a=>a.p_action),['reserve','claim','release']);
+ assert.deepEqual(h.actions.map(a=>a.p_action),['reserve','dispatch','release']);
 });
 
 test('provider initialization stays within metered routes and approved helper inventory',()=>{
@@ -119,4 +121,47 @@ test('provider initialization stays within metered routes and approved helper in
   }
  }
  walk('src');
+});
+
+test('policy approval binds exact config content and rejects empty or duplicate response model sets',()=>{
+ const raw=JSON.stringify(policy);
+ assert.notEqual(readPricingPolicy(raw,['mock']).approvalHash,readPricingPolicy(raw+' ',['mock']).approvalHash);
+ assert.throws(()=>readPricingPolicy(raw,[]));
+ assert.throws(()=>readPricingPolicy(JSON.stringify({...policy,models:{mock:{...rate,responseModels:['mock-1','mock-1']}}}),['mock']));
+});
+test('kill switch between calls prevents further provider work and settles already measured usage',async()=>{
+ const actions=[];
+ const scope=await beginUsageScope({policy,maxCalls:2,maxOutputTokens:100,rpc:async a=>{
+   actions.push(a);
+   return {decision:a.p_action==='reserve'?'reserved':a.p_action==='dispatch'?(a.p_ordinal===1?'authorized':'disabled'):'completed'};
+ }});
+ let providerCalls=0;
+ const provider=async()=>{providerCalls++;return response;};
+ await scope.call(provider,props);
+ await assert.rejects(scope.call(provider,props),e=>e.status===503);
+ await scope.finish();
+ assert.equal(providerCalls,1);
+ assert.deepEqual(actions.map(a=>a.p_action),['reserve','dispatch','dispatch','complete']);
+ assert.equal(actions[1].p_estimate,1200);
+ assert.equal(actions[1].p_policy_sha256,policy.approvalHash);
+ assert.equal(actions[3].p_actual,110);
+});
+test('disabled gate and unapproved config release before provider; unknown dispatch outcomes remain held',async()=>{
+ for(const decision of ['disabled','policy_unavailable','limit_exceeded']){
+   const h=harness({dispatch:decision});const scope=await h.start();
+   await assert.rejects(scope.call(async()=>{throw Error('provider invoked')},props));await scope.finish();
+   assert.deepEqual(h.actions.map(a=>a.p_action),['reserve','dispatch','release']);
+ }
+ const actions=[];const scope=await beginUsageScope({policy,maxCalls:2,maxOutputTokens:100,rpc:async a=>{
+   actions.push(a.p_action);if(a.p_action==='dispatch')throw Error('transport failure');
+   return {decision:a.p_action==='reserve'?'reserved':'uncertain'};
+ }});
+ let calls=0;await assert.rejects(scope.call(async()=>{calls++;return response},props));await assert.rejects(scope.finish());
+ assert.equal(calls,0);assert.deepEqual(actions,['reserve','dispatch','uncertain']);
+});
+test('measured model context overrun is reconciled and blocks subsequent calls',async()=>{
+ const h=harness(),scope=await h.start();let calls=0;
+ const provider=async()=>{calls++;return {model:'mock-1',usage:{prompt_tokens:1001,completion_tokens:10}};};
+ await scope.call(provider,props);await assert.rejects(scope.call(provider,props));await scope.finish();
+ assert.equal(calls,1);assert.equal(h.actions.at(-1).p_actual,1021);
 });
