@@ -88,9 +88,13 @@ jobs:
               createdb -T "$db" stepwise_fk_test
               PGDATABASE=stepwise_fk_test bash supabase/tests/fk_scale_regression.sh supabase/migrations/20261226215118_stepwise_1b6g_fk_access_paths.sql
               dropdb stepwise_fk_test
+              createdb -T "$db" stepwise_incident_migration
+              PGDATABASE=stepwise_incident_migration bash supabase/tests/incident_migration_failure.sh
+              dropdb stepwise_incident_migration
             fi
             psql -X -v ON_ERROR_STOP=1 -d "$db" -f supabase/migrations/20261226215118_stepwise_1b6g_fk_access_paths.sql
             psql -X -v ON_ERROR_STOP=1 -d "$db" -f supabase/tests/restricted_table_regression.sql
+            psql -X -v ON_ERROR_STOP=1 -d "$db" -f supabase/tests/incident_recovery_regression.sql
             pg_dump --schema-only --no-owner --schema=public --schema=stepwise_private --schema=stepwise_usage --schema=stepwise_auth --schema=auth "$db" | sed '/^\\restrict /d; /^\\unrestrict /d' > "$db.sql"
           done
           diff -u stepwise_hardened.sql stepwise_hardened_replay.sql
