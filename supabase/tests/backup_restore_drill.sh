@@ -29,11 +29,11 @@ insert into public.learning_sessions(id,user_id) values
 insert into public.sessions(id,user_id) select id,user_id from public.learning_sessions where id in ('bacc0000-0000-4000-8000-000000000031','bacc0000-0000-4000-8000-000000000032');
 insert into public.feedback_events(user_id,message) values ('bacc0000-0000-4000-8000-000000000001','Synthetic restore feedback');
 insert into stepwise_usage.budget_windows(month_start,limit_microusd) values(date_trunc('month',now() at time zone 'UTC')::date,1000);
-do $
+do $$
 declare u uuid:='bacc0000-0000-4000-8000-000000000001'; k uuid:='bacc0000-0000-4000-8000-000000000041'; f bytea:=decode(repeat('bc',32),'hex');
 begin
  if public.stepwise_transition_usage('reserve',u,k,'ai_message',f,100)->>'decision' is distinct from 'reserved' then raise exception 'synthetic reservation failed';end if;
-end $;
+end $$;
 SQL
 start=$SECONDS
 pg_dump --format=custom --file="$tmp/backup.dump" "$source_db"
