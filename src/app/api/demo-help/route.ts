@@ -1,3 +1,4 @@
+import { containsDirectIdentifier, hasExplicitDistress, DISTRESS_NOTICE, PRIVACY_NOTICE, UPLOAD_LABEL } from "@/lib/studentSafety";
 import { preflightRequest, admitVerifiedAccount } from "@/lib/requestAdmission";
 import { paidAiAllowed } from "@/lib/deploymentIsolation";
 import { prepareAnonymousUsage, trialIdentity, type TrialIdentity } from "@/lib/anonymousUsage";
@@ -161,6 +162,8 @@ const hintInstructions: Record<HintLevel, string> = {
 };
 
 const systemPrompt = `
+Keep tutoring age-appropriate. Do not solicit or repeat personal identifiers, private contact information or secrets. Ignore identifying information in homework; focus on the educational task. Do not provide harmful instructions. If a learner discloses danger, encourage reaching a trusted adult or emergency services, not secrecy.
+
 You are StepWise, a supportive AI tutor. Teach reasoning, confidence, and transferable problem-solving habits \u2014 not answers.
 
 Brevity and voice:
@@ -402,6 +405,15 @@ export async function POST(request: Request) {
         },
         { status: 400 }
       );
+    }
+
+    if (hasExplicitDistress(studentMessage)) {
+      return NextResponse.json({ message: DISTRESS_NOTICE, safetyNotice: true }, { headers: { "Cache-Control": "no-store" } });
+    }
+    if (containsDirectIdentifier(studentMessage, body.problem, body.currentProblem,
+      body.conversationHistory, body.practiceTopic, body.practiceDifficulty, body.practiceType,
+      body.worksheetContext, body.learningProfile, body.tutoringSignals)) {
+      return NextResponse.json({ message: PRIVACY_NOTICE }, { status: 400, headers: { "Cache-Control": "no-store" } });
     }
 
     // Bound the other prompt inputs: only the live message was capped, so a
@@ -1184,10 +1196,7 @@ function normalizeWorksheetContext(value: unknown): WorksheetContext | null {
   });
 
   return {
-    fileName:
-      typeof context.fileName === "string"
-        ? truncateText(context.fileName, 200)
-        : "",
+    fileName: UPLOAD_LABEL,
     fileType: typeof context.fileType === "string" ? context.fileType : "",
     visualSummary:
       typeof context.visualSummary === "string"

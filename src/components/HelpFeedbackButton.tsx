@@ -90,7 +90,7 @@ export default function HelpFeedbackButton({
       });
 
       if (!response.ok) {
-        setErrorMessage(response.status === 429 ? "Daily feedback limit reached. Try again tomorrow." : response.status === 401 ? "Sign in to send feedback." : "Could not send feedback. Try again later.");
+        setErrorMessage(response.status === 429 ? "Daily feedback limit reached. Try again tomorrow." : response.status === 401 ? "Sign in to send feedback." : response.status === 400 ? "Please send a short note without personal details." : "Could not send feedback. Try again later.");
         setStatus("error");
         return;
       }
@@ -149,7 +149,7 @@ export default function HelpFeedbackButton({
                   Found something confusing?
                 </p>
                 <p className="mt-1 text-sm leading-6 text-slate-500">
-                  Tell us what felt off. Sign in to share feedback with the team.
+                  Tell us what felt off. Sign in to share feedback with the team. Do not include names, contact details, passwords or student records.
                 </p>
               </div>
 

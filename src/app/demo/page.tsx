@@ -1,5 +1,7 @@
 "use client";
 
+import { containsDirectIdentifier, hasExplicitDistress, DISTRESS_NOTICE, PRIVACY_NOTICE, UPLOAD_LABEL } from "@/lib/studentSafety";
+
 import { readAnonymousTranscript, writeAnonymousTranscript, clearAnonymousTranscript } from "@/lib/anonymousTranscript";
 import { getHomeworkReadingRegions, getHomeworkImageSize } from "@/lib/homeworkImage";
 import { hasAnswerCheckIntent, hasProposedNumericAnswer } from "@/lib/answerCheckIntent";
@@ -66,6 +68,7 @@ type HomeworkAnalysisResponse = {
 };
 
 type TutorHelpResponse = {
+  safetyNotice?: boolean;
   currentProblem?: string;
   answerEvaluation?: { verdict: "correct" | "partially_correct" | "incorrect" | "ambiguous"; completedProblem: boolean };
   message?: string;
@@ -1919,7 +1922,7 @@ export default function DemoPage() {
           ...authHeaders,
         },
         body: JSON.stringify({
-          fileName: file.name,
+          fileName: UPLOAD_LABEL,
           fileType: file.type,
           fileDataUrl,
           originalFileDataUrl: originalFileDataUrl !== fileDataUrl ? originalFileDataUrl : undefined,
@@ -1967,7 +1970,7 @@ export default function DemoPage() {
     targetPrompt = ""
   ): WorksheetContext {
     return {
-      fileName: file.name,
+      fileName: UPLOAD_LABEL,
       fileType: file.type,
       visualSummary: analysis.visualSummary ?? "",
       currentProblem: analysis.currentProblem ?? "",
@@ -2609,6 +2612,11 @@ export default function DemoPage() {
         data.message ||
         "I can help, but I need a little more detail first. What have you tried?";
 
+      if (data.safetyNotice) {
+        addMessage("assistant", tutorMessage);
+        return false;
+      }
+
       if (data.sessionId) {
         setSessionId(data.sessionId);
       }
@@ -2692,6 +2700,13 @@ export default function DemoPage() {
   function handleCheck() {
     if (tutorRequestLock.current || isTutorRequestPending || isThinking || !canUseDemo()) return;
     const trimmedAttempt = attempt.trim();
+
+    // Do not add these messages to client transcripts or learning memory.
+    if (hasExplicitDistress(trimmedAttempt) || containsDirectIdentifier(trimmedAttempt)) {
+      addMessage("assistant", hasExplicitDistress(trimmedAttempt) ? DISTRESS_NOTICE : PRIVACY_NOTICE);
+      setAttempt("");
+      return;
+    }
 
     if (!trimmedAttempt) {
       void requestTutorHelp(
@@ -2914,6 +2929,11 @@ export default function DemoPage() {
   function handleSendMessage() {
     if (tutorRequestLock.current || isTutorRequestPending || isThinking) return;
     const trimmedAttempt = attempt.trim();
+    if (hasExplicitDistress(trimmedAttempt) || containsDirectIdentifier(trimmedAttempt)) {
+      addMessage("assistant", hasExplicitDistress(trimmedAttempt) ? DISTRESS_NOTICE : PRIVACY_NOTICE);
+      setAttempt("");
+      return;
+    }
 
     if (!trimmedAttempt) {
       addMessage(
@@ -3549,6 +3569,8 @@ export default function DemoPage() {
                       </span>
                       Attach
                     </label>
+
+                    <p className="text-xs text-slate-500">Crop out names, school IDs, faces and contact details before uploading. Keep personal information out of messages.</p>
 
                     {uploadedFile && (
                       <span className="max-w-[180px] truncate rounded-full bg-cyan-50 px-3 py-1.5 text-xs font-medium text-cyan-800 sm:max-w-xs">

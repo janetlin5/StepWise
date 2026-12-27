@@ -1,3 +1,4 @@
+import { containsDirectIdentifier, hasExplicitDistress, DISTRESS_NOTICE, PRIVACY_NOTICE, UPLOAD_LABEL } from "@/lib/studentSafety";
 import { preflightRequest, admitVerifiedAccount } from "@/lib/requestAdmission";
 import { paidAiAllowed } from "@/lib/deploymentIsolation";
 import { prepareAnonymousUsage, trialIdentity, type TrialIdentity } from "@/lib/anonymousUsage";
@@ -18,7 +19,6 @@ import {
 import {
   isAllowedRequestOrigin,
   isValidImageDataUrl,
-  MAX_FILE_NAME_CHARS,
   MAX_TARGET_PROMPT_CHARS,
   sanitizeConversationHistory,
   sanitizeCropRegion,
@@ -92,6 +92,8 @@ type HomeworkAnalysis = {
 class HomeworkAnalysisResponseError extends Error {}
 
 const imageAnalysisPrompt = `
+Focus only on educational content. Do not transcribe or repeat names, contact details, student IDs, or other personal identifiers from the image. Do not solicit private contact or secrets. Keep responses age-appropriate and avoid harmful instructions.
+
 You are StepWise's homework perception system.
 
 Your job is to understand the uploaded homework BEFORE tutoring begins.
@@ -156,6 +158,8 @@ JSON shape:
 `;
 
 const targetedTutoringPrompt = `
+Focus only on educational content. Do not transcribe or repeat names, contact details, student IDs, or other personal identifiers from the image. Do not solicit private contact or secrets. Keep responses age-appropriate and avoid harmful instructions.
+
 You are StepWise, an adaptive tutor looking at a student's uploaded homework.
 
 Your job:
@@ -268,9 +272,7 @@ export async function POST(request: Request) {
 
     const body = (await readJsonObject(request, 4400000, ["fileName", "fileType", "fileDataUrl", "originalFileDataUrl", "mode", "targetPrompt", "sessionId"])) as AnalyzeHomeworkRequest;
     validateLearningProfile(body.learningProfile);
-    const fileName =
-      truncateText(body.fileName?.trim() ?? "", MAX_FILE_NAME_CHARS) ||
-      "uploaded homework";
+    const fileName = UPLOAD_LABEL;
     const fileType = body.fileType?.trim() || "";
     const fileDataUrl = body.fileDataUrl ?? "";
     if (!isValidImageDataUrl(fileDataUrl)) {
@@ -299,6 +301,12 @@ export async function POST(request: Request) {
       body.targetPrompt,
       MAX_TARGET_PROMPT_CHARS
     );
+    if (hasExplicitDistress(targetPrompt)) {
+      return NextResponse.json({ message: DISTRESS_NOTICE }, { status: 400, headers: { "Cache-Control": "no-store" } });
+    }
+    if (containsDirectIdentifier(targetPrompt, body.conversationHistory, body.learningProfile)) {
+      return NextResponse.json({ message: PRIVACY_NOTICE }, { status: 400, headers: { "Cache-Control": "no-store" } });
+    }
     const cropRegion = sanitizeCropRegion(body.cropRegion);
     // Same runtime role validation as demo-help: injected system entries
     // must never reach the model.
@@ -735,7 +743,7 @@ function normalizeWorksheetContext(value: unknown) {
   }
 
   return {
-    fileName: context.fileName ?? "",
+    fileName: UPLOAD_LABEL,
     fileType: context.fileType ?? "",
     visualSummary: context.visualSummary ?? "",
     currentProblem: context.currentProblem ?? "",

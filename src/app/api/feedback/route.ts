@@ -1,3 +1,4 @@
+import { containsDirectIdentifier, PRIVACY_NOTICE } from "@/lib/studentSafety";
 import { preflightRequest, admitVerifiedAccount } from "@/lib/requestAdmission";
 import { ApiInputError, readJsonObject, isAllowedRequestOrigin, isWriteLimitError, feedbackPagePath, MAX_FEEDBACK_MESSAGE_CHARS } from "@/lib/apiSecurity";
 import { NextResponse } from "next/server";
@@ -12,6 +13,7 @@ export async function POST(request: Request) {
     const body=await readJsonObject(request,32000,["message","category","pageUrl"]);
     const message=typeof body.message==="string"?body.message.trim():"";
     if (!message || message.length>MAX_FEEDBACK_MESSAGE_CHARS) return NextResponse.json({message:"Send a short note (up to 2,000 characters)."},{status:400});
+    if (containsDirectIdentifier(message)) return NextResponse.json({message:PRIVACY_NOTICE},{status:400,headers:{"Cache-Control":"no-store"}});
     const token=getBearerToken(request);
     const user=await getAuthenticatedUser(token);
     if (user && !user.is_anonymous) {

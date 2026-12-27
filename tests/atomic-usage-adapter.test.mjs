@@ -28,8 +28,8 @@ test('missing or invalid pricing fails closed; only explicit response models are
 test('reserve precedes provider; charge measured totals once across multiple calls',async()=>{
  const h=harness(),scope=await h.start();
  assert.equal(scope.estimate,2400);
- const call=async(params,opts)=>{assert.equal(h.actions.at(-1).p_action,'dispatch');assert.equal(opts.maxRetries,0);assert.equal(opts.timeout,45000);assert.equal(opts.headers['X-Client-Request-Id'],'11111111-1111-4111-8111-111111111111');return response;};
- await scope.call(call,props);
+ const call=async(params,opts)=>{assert.equal(h.actions.at(-1).p_action,'dispatch');assert.equal(params.store,false);assert.equal(opts.maxRetries,0);assert.equal(opts.timeout,45000);assert.equal(opts.headers['X-Client-Request-Id'],'11111111-1111-4111-8111-111111111111');return response;};
+ await scope.call(call,{...props,store:true});
  await scope.call(call,props);
  await scope.finish();await scope.finish();
  assert.deepEqual(h.actions.map(a=>a.p_action),['reserve','dispatch','record','dispatch','record','complete']);
@@ -63,8 +63,8 @@ test('timeouts and missing usage retain budget for reconciliation and block subc
 });
 test('stream settles using the final usage chunk, and explicitly asks for usage',async()=>{
  const h=harness(),scope=await h.start();
- const provider=async params=>{assert.deepEqual(params.stream_options,{include_usage:true});return (async function*(){yield {choices:[{delta:{content:'x'}}]};yield {...response,choices:[]}})()};
- const stream=await scope.call(provider,{...props,stream:true});
+ const provider=async params=>{assert.equal(params.store,false);assert.deepEqual(params.stream_options,{include_usage:true});return (async function*(){yield {choices:[{delta:{content:'x'}}]};yield {...response,choices:[]}})()};
+ const stream=await scope.call(provider,{...props,stream:true,store:true});
  for await(const chunk of stream) { assert.ok(chunk); }
  await scope.finish();
  assert.deepEqual(h.actions.at(-1),{p_action:'complete',p_actual:110,p_input_tokens:100,p_output_tokens:10});

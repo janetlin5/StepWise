@@ -157,7 +157,7 @@ export async function beginUsageScope({rpc,policy,maxCalls,maxOutputTokens,force
       calls++;
       const clientRequestId=result.client_request_id;
       if(typeof clientRequestId!=='string' || !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(clientRequestId)) throw unavailable();
-      const pending=create({...params,max_completion_tokens:output,
+      const pending=create({...params,store:false,max_completion_tokens:output,
         ...(params.stream===true?{stream_options:{include_usage:true}}:{})},
         {...(obj(options)&&options.signal?{signal:options.signal}:{}),timeout:45000,maxRetries:0,headers:{'X-Client-Request-Id':clientRequestId}});
       // SDK withResponse exposes the HTTP request ID even for streams; simple test adapters return a Promise.
