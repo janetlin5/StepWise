@@ -163,6 +163,11 @@ function loadRoute(name, services) {
   const require = createRequire(import.meta.url);
   new Function('exports', 'require', js)(exports, (id) => {
     if (id === '@/lib/apiSecurity') return api;
+    if (id === '@/lib/studentSafety') {
+      const safety = {};
+      const code=ts.transpileModule(fs.readFileSync('src/lib/studentSafety.ts','utf8'),{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}}).outputText;
+      new Function('exports','require',code)(safety,require);return safety;
+    }
     if (id === '@/lib/requestAdmission') {
       const admission = {};
       const code=ts.transpileModule(fs.readFileSync('src/lib/requestAdmission.ts','utf8'),{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}}).outputText;
@@ -257,4 +262,18 @@ test('body reader bounds empty-chunk fragmentation independent of bytes',async()
  const body=new ReadableStream({pull(controller){controller.enqueue(new Uint8Array(0));},cancel(){cancelled=true;}});
  await assert.rejects(api.readJsonObject(new Request('https://example.com/api',{method:'POST',body,duplex:'half'}),100,[],10000),{status:413});
  assert.equal(cancelled,true);
+});
+
+// Actual HTTP handler paths, with unexpected provider/auth/storage calls failing the test.
+test('local tutoring safety and privacy responses bypass model and account services', async()=>{
+ const route=loadRoute('demo-help');
+ const make=message=>new Request('https://example.com/api/demo-help',{method:'POST',body:JSON.stringify({message})});
+ const distress=await route.POST(make("I want to die"));
+ assert.equal(distress.status,200);assert.equal(distress.headers.get('cache-control'),'no-store');
+ const result=await distress.json();assert.equal(result.safetyNotice,true);assert.match(result.message,/trusted adult/);
+ const privacy=await route.POST(make('My email is learner@example.com'));
+ assert.equal(privacy.status,400);assert.equal(privacy.headers.get('cache-control'),'no-store');
+ assert.doesNotMatch(JSON.stringify(await privacy.json()),/learner@example.com/);
+ const feedback=await loadRoute('feedback').POST(new Request('https://example.com/api/feedback',{method:'POST',body:JSON.stringify({message:'student ID: ABC123'})}));
+ assert.equal(feedback.status,400);assert.doesNotMatch(JSON.stringify(await feedback.json()),/ABC123/);
 });
