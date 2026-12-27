@@ -1,5 +1,6 @@
 -- Synthetic, rollback-only. No provider calls or real rates.
 begin;
+\ir age_fixture.sql
 do $$
 declare u uuid:=gen_random_uuid(); k uuid:=gen_random_uuid(); spare uuid:=gen_random_uuid(); g uuid:=gen_random_uuid(); guest uuid:=gen_random_uuid(); ex uuid:=gen_random_uuid(); other uuid:=gen_random_uuid(); corr uuid; gcorr uuid; adj uuid:=gen_random_uuid();
  f bytea:=decode(repeat('ab',32),'hex'); h bytea; net bytea:=decode(repeat('ef',32),'hex');
@@ -37,7 +38,8 @@ begin
  begin perform public.stepwise_record_ai_call_v2('record',u,k,false,'ai_message',f,1,28,20,2,5,'mock-1','chatcmpl-fixture',ex,corr,'req-fixture');raise exception 'underpriced receipt';exception when check_violation then null;end;
  if public.stepwise_record_ai_call_v2('record',u,k,false,'ai_message',f,1,29,20,2,5,'mock-1','chatcmpl-fixture',ex,corr,'req-fixture')->>'decision' is distinct from 'recorded' then raise exception 'receipt';end if;
  if public.stepwise_record_ai_call_v2('record',u,k,false,'ai_message',f,1,29,20,2,5,'mock-1','chatcmpl-fixture',ex,corr,'req-fixture')->>'decision' is distinct from 'replay' then raise exception 'receipt replay';end if;
- update stepwise_usage.usage_events set created_at=old_ts,started_at=old_ts,lease_expires_at=old_ts where user_id=u and request_id=k;
+ perform pg_temp.age_registered_fixture(u,k,old_ts);
+ update stepwise_usage.usage_events set lease_expires_at=old_ts where user_id=u and request_id=k;
  update stepwise_usage.ai_call_receipts set authorized_at=old_ts,recorded_at=old_ts where id=corr;
  if public.stepwise_authorize_ai_dispatch_v2('dispatch',u,k,false,'ai_message',f,2,120,'openai','mock','synthetic-v2',h,ex,10)->>'decision' is distinct from 'invalid_state' then raise exception 'expired execution reauthorized'; end if;
  if stepwise_usage.recover_next_ai_request()->>'decision' is distinct from 'completed' then raise exception 'recovery pump';end if;
@@ -45,7 +47,7 @@ begin
  if stepwise_usage.adjust_ai_receipt(adj,corr,5,'synthetic-invoice')->>'decision' is distinct from 'replay' then raise exception 'adjustment replay';end if;
  if stepwise_usage.adjust_ai_receipt(adj,corr,6,'synthetic-invoice')->>'decision' is distinct from 'conflict' then raise exception 'adjustment conflicting replay';end if;
  begin perform stepwise_usage.adjust_ai_receipt(gen_random_uuid(),corr,-35,'invalid-credit');raise exception 'negative cost';exception when check_violation then null;end;
- if (select spent_microusd=34 and reserved_microusd=0 from stepwise_usage.budget_windows where month_start=m) is not true then raise exception 'adjusted budget';end if;
+ if (select sum(spent_microusd)=34 and sum(reserved_microusd)=0 from stepwise_usage.budget_windows) is not true then raise exception 'adjusted budget';end if;
  if (select actual_microusd=29 from stepwise_usage.ai_call_receipts where id=corr) is not true then raise exception 'original receipt altered';end if;
  if public.stepwise_transition_anonymous_usage('reserve',guest,g,'ai_message',f,net,d,500)->>'decision' is distinct from 'reserved' then raise exception 'guest reserve';end if;
  result:=public.stepwise_authorize_ai_dispatch_v2('dispatch',guest,g,true,'ai_message',f,1,120,'openai','mock','synthetic-v2',h,other,10);gcorr:=(result->>'client_request_id')::uuid;
@@ -53,7 +55,7 @@ begin
  if public.stepwise_record_ai_call_v2('record',guest,g,true,'ai_message',f,1,29,20,2,5,'mock-1','chatcmpl-guest',other,gcorr,'req-guest')->>'decision' is distinct from 'recorded' then raise exception 'guest receipt';end if;
  if public.stepwise_transition_anonymous_usage('complete',guest,g,'ai_message',f,net,d,p_actual=>29,p_input_tokens=>20,p_output_tokens=>5)->>'decision' is distinct from 'completed' then raise exception 'guest settle';end if;
  if stepwise_usage.adjust_ai_receipt(gen_random_uuid(),gcorr,-4,'synthetic-credit')->>'decision' is distinct from 'adjusted' then raise exception 'guest credit';end if;
- if (select spent_microusd=25 from stepwise_usage.anonymous_budget_windows where month_start=m) is not true or (select spent_microusd=59 from stepwise_usage.budget_windows where month_start=m) is not true then raise exception 'dual budget adjustment';end if;
+ if (select spent_microusd=25 from stepwise_usage.anonymous_budget_windows where month_start=m) is not true or (select sum(spent_microusd)=59 from stepwise_usage.budget_windows) is not true then raise exception 'dual budget adjustment';end if;
  if stepwise_usage.recover_next_ai_request()->>'decision' is distinct from 'no_candidate' then raise exception 'unexpected candidate';end if;
 end $$;
 rollback;

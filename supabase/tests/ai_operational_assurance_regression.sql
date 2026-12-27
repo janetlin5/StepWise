@@ -1,11 +1,12 @@
 -- Phase 1B.5: rollback-only synthetic operator/report regression. No provider calls.
 begin;
+\ir age_fixture.sql
 do $$
 declare u uuid:=gen_random_uuid(); k uuid:=gen_random_uuid(); hold uuid:=gen_random_uuid(); spare uuid:=gen_random_uuid(); g uuid:=gen_random_uuid(); guest uuid:=gen_random_uuid(); ex uuid:=gen_random_uuid(); other uuid:=gen_random_uuid(); corr uuid; gcorr uuid; hc uuid; stopid uuid:=gen_random_uuid();
  f bytea:=decode(repeat('ab',32),'hex'); h bytea; net bytea:=decode(repeat('ef',32),'hex');
  d date:=(now() at time zone 'UTC')::date; m date:=date_trunc('month',now() at time zone 'UTC')::date;
  raw text:='{"version":"ops-synthetic","models":{"mock":{"maxInputTokens":100,"inputMicrousdPerMillion":1000000,"cachedInputMicrousdPerMillion":500000,"outputMicrousdPerMillion":2000000,"responseModels":["mock-1"]}}}';
- result jsonb; snap jsonb; old_ts timestamptz:=statement_timestamp()-interval '16 minutes'; role_name text; signature text;
+ result jsonb; snap jsonb; age_snap jsonb; age_month date; old_ts timestamptz:=statement_timestamp()-interval '16 minutes'; role_name text; signature text;
 begin
  foreach role_name in array array['anon','authenticated','service_role'] loop
   foreach signature in array array['stepwise_usage.ai_operations_snapshot(date)','stepwise_usage.ai_reconciliation_queue(integer)','stepwise_usage.stop_paid_ai(uuid,text)','stepwise_usage.reject_stop_log_change()'] loop
@@ -43,22 +44,26 @@ begin
  if result->>'decision' is distinct from 'authorized' then raise exception 'held dispatch';end if;
  if public.stepwise_transition_usage('uncertain',u,hold,'ai_message',f)->>'decision' is distinct from 'uncertain' then raise exception 'uncertain transition';end if;
  if exists(select from stepwise_usage.ai_reconciliation_queue(100)) then raise exception 'fresh events entered queue';end if;
- update stepwise_usage.usage_events set created_at=old_ts,started_at=case when request_id=hold then old_ts end,lease_expires_at=case when request_id=hold then old_ts end where request_id in (spare,hold) and user_id=u;
+ perform pg_temp.age_registered_fixture(u,spare,old_ts);
+ perform pg_temp.age_registered_fixture(u,hold,old_ts);
+ update stepwise_usage.usage_events set lease_expires_at=old_ts where request_id=hold and user_id=u;
+ age_month:=date_trunc('month',old_ts at time zone 'UTC')::date;
  update stepwise_usage.ai_call_receipts set authorized_at=old_ts where id=hc;
  snap:=stepwise_usage.ai_operations_snapshot(m);
+ age_snap:=stepwise_usage.ai_operations_snapshot(age_month);
  if (snap#>>'{global,spent_microusd}')::bigint<>170 or (snap#>>'{guest,spent_microusd}')::bigint<>136 or (snap#>>'{global,completed_original}')::bigint<>169 or (snap#>>'{global,completed_adjustments}')::bigint<>1
- or (snap#>>'{global,pending_reservation}')::bigint<>500 or (snap#>>'{global,pending_unmeasured_ceiling}')::bigint<>120 or (snap#>>'{global,pending_measured}')::bigint<>0
- or (snap#>>'{global,reserved_difference}')::bigint<>0 or (snap#>>'{global,unattributed_spend}')::bigint<>0 or (snap#>>'{global,receipt_inconsistencies}')::bigint<>0
- or (snap#>>'{global,stale_pending}')::integer<>2 or (snap#>>'{global,recoverable}')::integer<>1 or (snap#>>'{global,stale_evidence_required}')::integer<>1
+ or (age_snap#>>'{global,pending_reservation}')::bigint<>500 or (age_snap#>>'{global,pending_unmeasured_ceiling}')::bigint<>120 or (age_snap#>>'{global,pending_measured}')::bigint<>0
+ or (age_snap#>>'{global,reserved_difference}')::bigint<>0 or (snap#>>'{global,unattributed_spend}')::bigint<>0 or (snap#>>'{global,receipt_inconsistencies}')::bigint<>0
+ or (age_snap#>>'{global,stale_pending}')::integer<>2 or (age_snap#>>'{global,recoverable}')::integer<>1 or (age_snap#>>'{global,stale_evidence_required}')::integer<>1
  or (snap#>>'{global,measured_overruns}')::integer<>1 or (snap#>>'{global,missing_provider_request_ids}')::integer<>1
- or (snap#>>'{global,signals,uncertain_usage}')::boolean is distinct from true or (snap#>>'{current_gate,policy_registered}')::boolean is distinct from true then raise exception 'incorrect combined snapshot %',snap;end if;
+ or (age_snap#>>'{global,signals,uncertain_usage}')::boolean is distinct from true or (snap#>>'{current_gate,policy_registered}')::boolean is distinct from true then raise exception 'incorrect combined snapshot %',snap;end if;
  if (select count(*) from stepwise_usage.ai_reconciliation_queue(1))<>1 or (select count(*) from stepwise_usage.ai_reconciliation_queue(100))<>2
  or not exists(select from stepwise_usage.ai_reconciliation_queue(100) q where q.request_id=hold and q.classification='operator_evidence_required')
  or not exists(select from stepwise_usage.ai_reconciliation_queue(100) q where q.request_id=spare and q.classification='recover_expired_reservation') then raise exception 'incorrect queue';end if;
  snap:=stepwise_usage.ai_operations_snapshot((m+interval '1 month')::date);
  if (snap#>>'{prior_month_backlog,prior_month_pending}')::integer<>2 or (snap#>>'{prior_month_backlog,prior_month_reserved}')::bigint<>500 then raise exception 'prior-month backlog missing';end if;
  -- Simulate aggregate inconsistencies and retained-history gap; report only, do not repair.
- update stepwise_usage.budget_windows set limit_microusd=650,spent_microusd=spent_microusd+5,reserved_microusd=reserved_microusd+1 where month_start=m;
+ update stepwise_usage.budget_windows set limit_microusd=case when age_month=m then 650 else 150 end,spent_microusd=spent_microusd+5,reserved_microusd=reserved_microusd+1 where month_start=m;
  snap:=stepwise_usage.ai_operations_snapshot(m);
  if (snap#>>'{global,signals,budget_overrun}')::boolean is distinct from true or (snap#>>'{global,signals,reservation_mismatch}')::boolean is distinct from true or (snap#>>'{global,signals,unattributed_spend_requires_review}')::boolean is distinct from true then raise exception 'anomalies not detected';end if;
  update stepwise_usage.budget_windows set limit_microusd=5000,spent_microusd=spent_microusd-5,reserved_microusd=reserved_microusd-1 where month_start=m;
@@ -70,6 +75,6 @@ begin
  if stepwise_usage.recover_ai_request(u,hold,false)->>'decision' is distinct from 'evidence_required' then raise exception 'unknown spend released';end if;
  if stepwise_usage.recover_next_ai_request()->>'decision' is distinct from 'released' then raise exception 'recovery during stop failed';end if;
  snap:=stepwise_usage.ai_operations_snapshot(m);
- if (snap#>>'{current_gate,enabled}')::boolean is distinct from false or (snap#>>'{current_gate,guest_enabled}')::boolean is distinct from false or (snap#>>'{global,reserved_microusd}')::bigint<>300 then raise exception 'stop or recovery snapshot %',snap;end if;
+ if (snap#>>'{current_gate,enabled}')::boolean is distinct from false or (snap#>>'{current_gate,guest_enabled}')::boolean is distinct from false or (select reserved_microusd from stepwise_usage.budget_windows where month_start=age_month)<>300 then raise exception 'stop or recovery snapshot %',snap;end if;
 end $$;
 rollback;
