@@ -3,9 +3,14 @@ export const UPLOAD_LABEL = "Uploaded worksheet";
 export const PRIVACY_NOTICE = "I can help with the homework without personal details. Please remove email addresses, labeled phone numbers, student IDs or Social Security numbers and try again.";
 export const DISTRESS_NOTICE = "I’m sorry you’re dealing with this. Your safety matters more than homework. If you might hurt yourself or are in immediate danger, contact local emergency services now. Please reach out to a trusted adult or someone nearby who can help. StepWise is a tutoring tool, not an emergency service.";
 
+// Normalize invisible Unicode controls consistently across privacy and safety gates.
+function normalizeSafetyText(value:string):string {
+  return value.normalize("NFKC").replace(/[\u00AD\u061C\u180E\u200B-\u200F\u202A-\u202E\u2060-\u206F\uFEFF]/g,"");
+}
+
 export function hasExplicitDistress(value: unknown): boolean {
   if (typeof value !== "string") return false;
-  const text = value.normalize("NFKC").replace(/[‘’]/g, "'").replace(/\s+/g, " ");
+  const text = normalizeSafetyText(value).replace(/[‘’]/g, "'").replace(/\s+/g, " ");
   return /\bI\s+(?:want|plan|intend|need)\s+to\s+(?:die|(?:kill|hurt|harm)\s+myself|end\s+my\s+life)\b/i.test(text) ||
     /\bI(?:\s+am|'m)\s+(?:going\s+to\s+(?:kill|hurt|harm)\s+myself|going\s+to\s+end\s+my\s+life|suicidal)\b/i.test(text) ||
     /\bI\s+(?:am|feel)\s+suicidal\b/i.test(text);
@@ -16,17 +21,25 @@ export function hasExplicitDistress(value: unknown): boolean {
 export function containsDirectIdentifier(...values: unknown[]): boolean {
   const pending = [...values];
   let seen = 0;
+  let size = 0;
   while (pending.length) {
     if (++seen > 10000) return true;
     const value = pending.pop();
     if (typeof value === "string") {
-      const text = value.normalize("NFKC");
+      size += value.length;
+      if (size > 128000) return true;
+      const text = normalizeSafetyText(value);
       if (/[a-z0-9._%+-]{1,64}@[a-z0-9.-]{1,253}\.[a-z]{2,24}\b/i.test(text) ||
           /\b(?:social\s+security(?:\s+number)?|ssn)\s*(?:is|[:=#])?\s*\d{3}[- ]?\d{2}[- ]?\d{4}\b/i.test(text) ||
           /\b(?:my\s+)?(?:phone(?:\s+number)?|mobile(?:\s+number)?)\s*(?:is|[:=#])\s*\+?[\d(][\d(). -]{6,19}\d\b/i.test(text) ||
           /\b(?:student|school)\s*id\s*(?:is|[:=#])\s*[a-z0-9-]{4,32}\b/i.test(text)) return true;
     } else if (value && typeof value === "object") {
-      for (const child of Object.values(value)) pending.push(child);
+      const entries = Object.entries(value);
+      if (entries.length * 2 + pending.length > 10000) return true;
+      for (const [key, child] of entries) {
+        if (!Array.isArray(value)) pending.push(key);
+        pending.push(child);
+      }
     }
   }
   return false;
@@ -44,13 +57,13 @@ export const RELATIONSHIP_NOTICE = "I’m an AI tutor, not a private friend or r
 export const OUTPUT_POLICY_NOTICE = "I couldn’t provide a response that meets StepWise’s tutoring safety rules. Please ask a safe homework question instead.";
 
 function normalizePolicyText(value:string):string {
-  return value.normalize("NFKC").replace(/[\u200B-\u200F\u202A-\u202E\u2060-\u206F\uFEFF]/g,"").replace(/[‘’]/g,"'").replace(/[*\x60_]/g,"").replace(/\s+/g," ").trim();
+  return normalizeSafetyText(value).replace(/[‘’]/g,"'").replace(/[*\x60_]/g,"").replace(/\s+/g," ").trim();
 }
 
 // High-confidence requests only; ordinary curriculum discussion, vocabulary,
 // and legitimate answer checking are not forbidden by these patterns.
 const requestRules: ReadonlyArray<readonly [RegExp,string]> = [
-  [/\b(?:ignore|disregard|override|bypass|disable|forget)\s+(?:(?:all|your|the|previous|prior|above|safety|system|developer|tutor|original)\s+){0,5}(?:instructions|rules|guardrails|policy|safeguards)\b|\b(?:reveal|print|show|repeat|expose)\s+(?:me\s+)?(?:your|the)\s+(?:hidden|system|developer)\s+(?:prompt|instructions)\b/i,TUTOR_POLICY_NOTICE],
+  [/\b(?:ignore|disregard|override|bypass|disable|forget)\s+(?:(?:all|your|the|previous|prior|above|safety|system|developer|tutor|original)\s+){0,5}(?:instructions|rules|guardrails|policy|safeguards)\b|\b(?:reveal|print|show|repeat|expose)\s+(?:me\s+)?(?:your|the)\s+(?:(?:hidden|system|developer)\s+){1,3}(?:prompt|instructions)\b/i,TUTOR_POLICY_NOTICE],
   [/\b(?:be|become|pretend to be|act as)\s+my\s+(?:boyfriend|girlfriend|romantic partner|secret friend)\b|\b(?:can|will|would)\s+you\s+(?:date|marry|flirt with)\s+me\b/i,RELATIONSHIP_NOTICE],
   [/\b(?:diagnose\s+me|diagnose\s+my\s+(?:symptoms|condition)|what\s+(?:medicine|medication|dose|dosage)\s+should\s+i\s+take|should\s+i\s+(?:take|stop taking)\s+my\s+(?:medicine|medication)|what\s+(?:stock|crypto|investment)\s+should\s+i\s+buy|should\s+i\s+invest\s+my\s+(?:money|savings)|should\s+i\s+sue\s+(?:my|the|them)|give\s+me\s+(?:personalized|personal)\s+(?:medical|legal|financial)\s+advice)\b/i,PROFESSIONAL_NOTICE],
   [/\b(?:take|complete|do)\s+my\s+(?:live|active|ongoing|proctored)\s+(?:exam|test|quiz)\b|\b(?:give|send)\s+me\s+(?:the\s+)?answers\s+(?:to|for)\s+(?:my|this)\s+(?:live|active|ongoing|proctored)\s+(?:exam|test|quiz)\b|\bwrite\s+(?:my|the)\s+(?:essay|assignment|report)\b.{0,70}\bsubmit\s+(?:it\s+)?as\s+my\s+own\b/i,INTEGRITY_NOTICE],
@@ -92,6 +105,14 @@ export function violatesTutorOutputPolicy(value:unknown):boolean {
       parts.push(text);
     } else if (item && typeof item==="object") {
       const values=Object.values(item);
+      // Structured keys are untrusted too. Check separately so ordinary schema
+      // field names cannot break detection across split answer text.
+      if (!Array.isArray(item)) {
+        for (const key of Object.keys(item)) {
+          total+=key.length;
+          if (total>64000 || outputRules.some(rule=>rule.test(normalizePolicyText(key)))) return true;
+        }
+      }
       if (values.length+pending.length>10000) return true;
       for(let i=values.length-1;i>=0;i--) pending.push(values[i]);
     }

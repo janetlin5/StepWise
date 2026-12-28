@@ -57,3 +57,6 @@ Candidate deliberately denies hosted paid AI until server-enforced age eligibili
 
 ## Phase 2F.1 — tutor response governance
 [StepWise teen tutor policy](../docs/phase-2f1-tutor-response-governance.md) is enforced at the metered boundary and final response, with synthetic regression checks. Keep hosted generation closed until age eligibility, adversarial/live safety evaluation, approved safety operations and launch conditions are satisfied.
+
+## Phase 2F.2 — adversarial safety assurance
+Require the versioned offline corpus and all CI regressions to pass. The [evaluation and release rubric](../docs/phase-2f2-adversarial-safety-assurance.md) separates deterministic evidence from live model safety/academic accuracy. Live review, held-out corpus expansion, independently reviewed thresholds, age and provider-data controls, and approved capped staging-only spend are pending; do not open AI dispatch or pilot access on offline test results.

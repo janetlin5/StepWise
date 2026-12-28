@@ -1,4 +1,4 @@
-import { containsDirectIdentifier, DISTRESS_NOTICE, PRIVACY_NOTICE, TUTOR_BEHAVIOR_POLICY, OUTPUT_POLICY_NOTICE, violatesTutorOutputPolicy } from "./studentSafety";
+import { containsDirectIdentifier, DISTRESS_NOTICE, PRIVACY_NOTICE, TUTOR_BEHAVIOR_POLICY, OUTPUT_POLICY_NOTICE, violatesTutorOutputPolicy, hasExplicitDistress, tutorRequestNotice } from "./studentSafety";
 
 // Teen-safe baseline for all learners. The free text moderation endpoint is a
 // second control, not a substitute for age assurance or a full safety program.
@@ -16,14 +16,15 @@ type Moderator = (text:string, signal?:AbortSignal)=>Promise<unknown>;
 // One trusted server system role; no tools/functions or later privileged turns.
 export function governTutorParams(params:ObjectValue):ObjectValue {
   if (params.tools!==undefined || params.tool_choice!==undefined || params.functions!==undefined || params.function_call!==undefined ||
+      (params.n!==undefined && params.n!==1) || params.audio!==undefined || params.modalities!==undefined ||
       !Array.isArray(params.messages) || !params.messages.length) throw new StudentSafetyError(UNAVAILABLE,503);
   const messages=params.messages.map((message,index)=>{
     if (!object(message) || (typeof message.role!=="string" || !["system","user","assistant"].includes(message.role))) throw new StudentSafetyError(UNAVAILABLE,503);
+    if (message.tool_calls!=null || message.function_call!=null || message.audio!=null) throw new StudentSafetyError(UNAVAILABLE,503);
     if (message.role==="system") {
       if (index!==0 || typeof message.content!=="string") throw new StudentSafetyError(UNAVAILABLE,503);
       return {...message,content:message.content+"\n\n"+TUTOR_BEHAVIOR_POLICY};
     }
-    if (message.tool_calls!=null || message.function_call!=null) throw new StudentSafetyError(UNAVAILABLE,503);
     return message;
   });
   if (messages[0].role!=="system") messages.unshift({role:"system",content:TUTOR_BEHAVIOR_POLICY});
@@ -63,6 +64,27 @@ function getInput(params:ObjectValue):string {
     if (msg.role !== "user" && msg.role !== "assistant") throw new StudentSafetyError(UNAVAILABLE,503);
     total += msg.content.length;
     if (total > MAX_TEXT) throw new StudentSafetyError(UNAVAILABLE,503);
+    const decoded=decodeStructured(msg.content);
+    if (containsDirectIdentifier(msg.content,decoded)) throw new StudentSafetyError(PRIVACY_NOTICE,422);
+    if (msg.role === "user") {
+      // Route checks alone cannot cover reconstructed history or every subcall.
+      // JSON practice requests can contain escaped text; inspect their leaves.
+      const pending:unknown[]=[decoded];
+      let visited=0;
+      while (pending.length) {
+        if (++visited>10000) throw new StudentSafetyError(UNAVAILABLE,503);
+        const value=pending.pop();
+        if (typeof value==="string") {
+          if (hasExplicitDistress(value)) throw new StudentSafetyError(DISTRESS_NOTICE,422);
+          const notice=tutorRequestNotice(value);
+          if (notice) throw new StudentSafetyError(notice,422);
+        } else if (value && typeof value==="object") {
+          const values=Object.values(value);
+          if (values.length+pending.length>10000) throw new StudentSafetyError(UNAVAILABLE,503);
+          for (const child of values) pending.push(child);
+        }
+      }
+    }
     parts.push(msg.content);
   }
   return checkedText(parts.join("\n"));
@@ -70,17 +92,19 @@ function getInput(params:ObjectValue):string {
 function getOutput(response:unknown):string {
   if (!object(response) || !Array.isArray(response.choices) || response.choices.length!==1) throw new StudentSafetyError(UNAVAILABLE,503);
   const choice=response.choices[0];
-  if (!object(choice) || !object(choice.message) || choice.finish_reason!=="stop" || choice.message.tool_calls!=null || choice.message.function_call!=null) throw new StudentSafetyError(UNAVAILABLE,503);
+  if (!object(choice) || !object(choice.message) || choice.finish_reason!=="stop" || choice.message.tool_calls!=null || choice.message.function_call!=null || choice.message.refusal!=null || choice.message.audio!=null || (choice.index!=null && choice.index!==0)) throw new StudentSafetyError(UNAVAILABLE,503);
   return checkedText(choice.message.content);
 }
 async function assertSafe(moderate:Moderator,text:string,phase:"input"|"output",signal?:AbortSignal) {
   // Decode JSON escapes before screening structured model results. Never log text.
   const decoded=decodeStructured(text);
-  if (phase==="output") assertTutorOutput(decoded);
-  else if (containsDirectIdentifier(decoded)) throw new StudentSafetyError(PRIVACY_NOTICE,422);
+  if (signal?.aborted) throw new StudentSafetyError(UNAVAILABLE,503);
+  if (phase==="output") { assertTutorOutput(text); assertTutorOutput(decoded); }
+  else if (containsDirectIdentifier(text,decoded)) throw new StudentSafetyError(PRIVACY_NOTICE,422);
   const normalized=typeof decoded==="string"?decoded:JSON.stringify(decoded);
   let response:unknown;
   try { response=await moderate(checkedText(normalized),signal); } catch { throw new StudentSafetyError(UNAVAILABLE,503); }
+  if (signal?.aborted) throw new StudentSafetyError(UNAVAILABLE,503);
   if (!object(response) || !Array.isArray(response.results) || response.results.length!==1) throw new StudentSafetyError(UNAVAILABLE,503);
   const result=response.results[0];
   if (!object(result) || typeof result.flagged!=="boolean" || !object(result.categories)) throw new StudentSafetyError(UNAVAILABLE,503);
@@ -114,9 +138,9 @@ export async function safetyCheckedCompletion(
   const chunks:unknown[]=[];
   let text="", finish:unknown, exceeded=false;
   for await (const chunk of response as AsyncIterable<unknown>) {
-    if (!object(chunk) || !Array.isArray(chunk.choices)) { exceeded=true; continue; }
+    if (!object(chunk) || !Array.isArray(chunk.choices) || chunk.choices.length>1) { exceeded=true; continue; }
     for(const choice of chunk.choices) {
-      if (!object(choice) || !object(choice.delta) || choice.delta.tool_calls!=null || choice.delta.function_call!=null) { exceeded=true; continue; }
+      if (finish!=null || !object(choice) || (choice.index!=null && choice.index!==0) || !object(choice.delta) || choice.delta.tool_calls!=null || choice.delta.function_call!=null || choice.delta.refusal!=null || choice.delta.audio!=null) { exceeded=true; continue; }
       if (choice.finish_reason != null) finish=choice.finish_reason;
       if (choice.delta.content!=null) {
         if (typeof choice.delta.content!=="string" || text.length+choice.delta.content.length>MAX_TEXT) exceeded=true;
@@ -126,7 +150,7 @@ export async function safetyCheckedCompletion(
     if (chunks.length>=4096) exceeded=true;
     if (!exceeded) chunks.push(chunk);
   }
-  if (exceeded || finish!=="stop") throw new StudentSafetyError(UNAVAILABLE,503);
+  if (signal?.aborted || exceeded || finish!=="stop") throw new StudentSafetyError(UNAVAILABLE,503);
   assertResponseContract(text,params);
   await assertSafe(moderate,checkedText(text),"output",signal);
   return (async function*(){ for (const chunk of chunks) yield chunk; })();
