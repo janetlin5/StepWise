@@ -1053,9 +1053,7 @@ function AccountTutor({ expectedUserId }: { expectedUserId: string }) {
   }
 
   const accessReady = accessStatus === "ready" && isLoggedIn;
-  const reachedDemoLimit = interactions >= DEMO_LIMIT;
-  const localDemoLocked = !isLoggedIn && reachedDemoLimit;
-  const usageLimitReached = localDemoLocked || serverLimitReached;
+  const usageLimitReached = serverLimitReached;
   const attachDisabled = !accessReady || usageLimitReached || isThinking || isTutorRequestPending || isExtracting;
   const needsReasoningPractice = incorrectAttempts >= 2;
   const hasActiveSession =
@@ -1353,34 +1351,12 @@ function AccountTutor({ expectedUserId }: { expectedUserId: string }) {
     ]);
   }
 
-  function showDemoLimitMessage() {
-    if (
-      messages[messages.length - 1]?.content !==
-      "You've used the free demo sessions. Create a free account to continue learning."
-    ) {
-      addMessage(
-        "assistant",
-        "You've used the free demo sessions. Create a free account to continue learning."
-      );
-    }
-  }
-
   function canUseDemo() {
-    if (!accessReady) return false;
+    if (!accessReady || !isLoggedIn) return false;
     if (serverLimitReached) {
       showServerLimitMessage(serverLimitMessage);
       return false;
     }
-
-    if (isLoggedIn) {
-      return true;
-    }
-
-    if (localDemoLocked) {
-      showDemoLimitMessage();
-      return false;
-    }
-
     return true;
   }
 
