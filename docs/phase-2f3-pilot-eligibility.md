@@ -27,3 +27,6 @@ The authenticated RPC `stepwise_tutor_eligible()` has no identity parameter and 
 Proposed maximum approval duration: 30 days. No automatic promotion from teen to adult. Reassessment is required. This conservative choice is subject to reviewed policy before any pilot. A manually reviewed record is a trust anchor for authorization, not independent age proof. See OpenAI under-18 API guidance and FTC COPPA FAQs. No legal compliance certification is made.
 
 Sources: https://developers.openai.com/api/docs/guides/safety-checks/under-18-api-guidance ; https://www.ftc.gov/business-guidance/resources/complying-coppa-frequently-asked-questions ; https://supabase.com/docs/guides/database/functions
+
+## Staging deployment evidence
+Migration registered on StepWise-Staging as `20261228033604_stepwise_2f3_tutor_eligibility`. Verified empty eligibility and account tables, both dispatch flags false, RLS enabled with no permissive policies, no direct anon/authenticated/service-role table privileges, authenticated-only boolean RPC, and unknown actor denial. No synthetic approvals were inserted in hosted staging; transaction and dispatch lifecycle checks ran on the disposable CI databases. Update the encrypted recovery backup and independently restore the post-eligibility schema before enrolling anyone.
