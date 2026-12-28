@@ -34,7 +34,8 @@ function harness(model, options = {}) {
       }
       if (id === '@/lib/usageLimits') return {
         getAuthenticatedUser: async () => signedIn ? { id: 'owner' } : null,
-        getBearerToken: () => options.token,
+        getBearerToken: () => options.token??(signedIn?"fixture-token":null),
+        getTutorEligibility: async () => options.eligible!==false,
         createSupabaseServerClient: () => options.db??fallbackDb,
       };
       if (id === '@/lib/sessionOwnership' && signedIn) return { authorizeSession: async () => '11111111-1111-4111-8111-111111111111' };
@@ -145,24 +146,20 @@ test('anonymous or budget-denied practice cannot invoke a provider',async()=>{
  let calls=0;
  const model=async()=>{calls++;throw Error('unexpected provider call');};
  const body={mode:'generate_practice',message:'Generate algebra practice',currentProblem:'3x+5=17'};
- assert.equal((await harness(model,{signedIn:false}).POST(request(body))).status,503);
+ assert.equal((await harness(model,{signedIn:false}).POST(request(body))).status,401);
  assert.equal((await harness(model,{reserveDecision:'budget_exceeded'}).POST(request(body))).status,503);
  assert.equal(calls,0);
 });
 
-test('enabled guest practice reserves and settles through the metered path; invalid auth never downgrades',async()=>{
+test('guest flags and client age assertions cannot bypass the eligibility gate',async()=>{
  const actions=[];let calls=0;
- const model=async input=>{calls++;assert.equal(input.model,'guest-mini');assert.ok(input.max_completion_tokens<=500);return response({currentProblem:'Solve 4y + 7 = 19.',firstStepQuestion:'What should you undo first?'});};
- const body={mode:'generate_practice',message:'Generate algebra practice',currentProblem:'3x+5=17'};
- const route=harness(model,{signedIn:false,guestEnabled:true,actions});
- const result=await route.POST(request(body));
- assert.equal(result.status,200);
- assert.deepEqual((await result.json()).anonymousUsage,{used:1,limit:5});
- assert.match(result.headers.get('set-cookie'),/test-trial=signed/);
- assert.deepEqual(actions,['reserve','dispatch','record','complete']);
- const denied=await harness(model,{signedIn:false,guestEnabled:true,reserveDecision:'quota_exceeded'}).POST(request(body));
- assert.equal(denied.status,429);
- assert.equal((await denied.json()).used,5);
- assert.equal((await harness(model,{signedIn:false,guestEnabled:true,token:'invalid'}).POST(request(body))).status,401);
- assert.equal(calls,1);
+ const model=async()=>{calls++;throw Error('unexpected provider call');};
+ const body={mode:'generate_practice',message:'Generate algebra practice',currentProblem:'3x+5=17',ageBand:'18_plus',eligible:true};
+ for(const options of [{signedIn:false,guestEnabled:true,actions},{signedIn:false,guestEnabled:true,token:'invalid'}]) {
+   const result=await harness(model,options).POST(request(body));
+   assert.equal(result.status,401);assert.equal(result.headers.get('set-cookie'),null);
+ }
+ const denied=await harness(model,{eligible:false}).POST(request(body));
+ assert.equal(denied.status,403);assert.equal(denied.headers.get('cache-control'),'no-store');
+ assert.deepEqual(actions,[]);assert.equal(calls,0);
 });

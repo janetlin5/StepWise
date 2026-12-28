@@ -60,3 +60,6 @@ Candidate deliberately denies hosted paid AI until server-enforced age eligibili
 
 ## Phase 2F.2 — adversarial safety assurance
 Require the versioned offline corpus and all CI regressions to pass. The [evaluation and release rubric](../docs/phase-2f2-adversarial-safety-assurance.md) separates deterministic evidence from live model safety/academic accuracy. Live review, held-out corpus expansion, independently reviewed thresholds, age and provider-data controls, and approved capped staging-only spend are pending; do not open AI dispatch or pilot access on offline test results.
+
+## Phase 2F.3 — student eligibility foundation
+The candidate keeps hosted AI closed and disallows anonymous AI at the route and dispatch boundaries. Require the [operator-reviewed, expiring eligibility foundation](../docs/phase-2f3-pilot-eligibility.md), independent reconstruction and post-eligibility SQL regression plus application tests. No real approvals or signup launch; actual age and guardian verification, jurisdiction/provider data review, pre-account enrollment controls (including OAuth/direct Auth), retention and human safety response, staging deployment plus live safety evidence and explicit owner authorization remain release blockers.

@@ -150,3 +150,26 @@ test('candidate hosted launch stays closed regardless of a configured provider k
  for(const VERCEL_ENV of ['preview','production']) assert.equal(g.paidAiAllowed({VERCEL:'1',VERCEL_ENV,OPENAI_API_KEY:'fixture',STEPWISE_STUDENT_LAUNCH_APPROVED:'true'}),false);
  assert.equal(g.paidAiAllowed({}),true);
 });
+
+test('tutor eligibility uses only the validated project public key and caller token; all non-true responses fail closed',async()=>{
+ const saved={...process.env};
+ try {
+  Object.assign(process.env,{VERCEL:'1',VERCEL_ENV:'preview',NEXT_PUBLIC_SUPABASE_URL:staging,NEXT_PUBLIC_SUPABASE_ANON_KEY:anon,SUPABASE_SERVICE_ROLE_KEY:svc});
+  let outcome={data:true,error:null},fail=false,calls=[];
+  const mod=load('src/lib/usageLimits.ts',id=>id==='./deploymentIsolation'?g:id==='@supabase/supabase-js'?{createClient:(url,key,opts)=>{
+   calls.push(['client',url,key,opts.global.headers.Authorization]);
+   return {rpc:async (name,...args)=>{calls.push(['rpc',name,args]);if(fail)throw Error('network');return outcome;}};
+  }}:require(id));
+  assert.equal(await mod.getTutorEligibility(null),false);assert.deepEqual(calls,[]);
+  assert.equal(await mod.getTutorEligibility('fixture-token'),true);
+  assert.deepEqual(calls,[['client',staging,anon,'Bearer fixture-token'],['rpc','stepwise_tutor_eligible',[]]]);
+  for (const data of [false,null,'true',{eligible:true},[true]]) {
+   outcome={data,error:null};assert.equal(await mod.getTutorEligibility('fixture-token'),false);
+  }
+  outcome={data:true,error:{code:'unavailable'}};assert.equal(await mod.getTutorEligibility('fixture-token'),false);
+  fail=true;assert.equal(await mod.getTutorEligibility('fixture-token'),false);
+ } finally {
+  for(const key of Object.keys(process.env))if(!(key in saved))delete process.env[key];
+  Object.assign(process.env,saved);
+ }
+});

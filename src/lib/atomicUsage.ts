@@ -2,7 +2,7 @@ import "server-only";
 import { createHash, createHmac, randomUUID } from "node:crypto";
 import type OpenAI from "openai";
 import { governTutorParams, safetyCheckedCompletion } from "./studentModeration";
-import { createSupabaseServerClient, type UsageEventType } from "./usageLimits";
+import { createSupabaseServerClient, getTutorEligibility, type UsageEventType } from "./usageLimits";
 
 export class AtomicUsageError extends Error {
   constructor(message: string, readonly status = 503) { super(message); }
@@ -52,7 +52,7 @@ export function readPricingPolicy(raw: string | undefined, allowedModels: string
 }
 
 type Prepare = {
-  request: Request; userId: string; eventType: UsageEventType; payload: unknown;
+  request: Request; accessToken: string; userId: string; eventType: UsageEventType; payload: unknown;
   models: string[]; maxCalls: number; maxOutputTokens: number;
 };
 export async function prepareAtomicUsage(input: Prepare) {
@@ -77,10 +77,12 @@ export async function prepareAtomicUsage(input: Prepare) {
     if (error || !obj(data) || typeof data.decision!=="string") throw unavailable();
     return data as Decision;
   };
-  return beginUsageScope({rpc,policy,maxCalls:input.maxCalls,maxOutputTokens:input.maxOutputTokens});
+  return beginUsageScope({rpc,policy,maxCalls:input.maxCalls,maxOutputTokens:input.maxOutputTokens,
+    beforeModeration:async()=>{if(!await getTutorEligibility(input.accessToken)) throw new AtomicUsageError("Tutoring access is not currently approved.",403);}
+  });
 }
-export async function beginUsageScope({rpc,policy,maxCalls,maxOutputTokens,forcedModel}:{
-  rpc:Rpc;policy:Policy;maxCalls:number;maxOutputTokens:number;forcedModel?:string;
+export async function beginUsageScope({rpc,policy,maxCalls,maxOutputTokens,forcedModel,beforeModeration}:{
+  rpc:Rpc;policy:Policy;maxCalls:number;maxOutputTokens:number;forcedModel?:string;beforeModeration?:()=>Promise<void>;
 }) {
   if (!integer(maxCalls,1,5) || !integer(maxOutputTokens,1,10000) || typeof policy.approvalHash!=="string" || !policy.approvalHash.startsWith("\\x") || !/^[0-9a-f]{64}$/.test(policy.approvalHash.slice(2)) || !Object.keys(policy.models).length) throw unavailable();
   // Reserve a conservative maximum for every permitted subcall, then settle
@@ -142,10 +144,11 @@ export async function beginUsageScope({rpc,policy,maxCalls,maxOutputTokens,force
         p_provider:"openai",p_model:model,p_policy_version:policy.version,p_policy_sha256:policy.approvalHash,p_execution_id:executionId,p_output_limit:output});
       if(result.decision!=="authorized"){
         blocked=true;
-        if(["disabled","policy_unavailable","expired","budget_exceeded","limit_exceeded","concurrency_limited"].includes(result.decision)){
+        if(["disabled","policy_unavailable","expired","budget_exceeded","limit_exceeded","concurrency_limited","ineligible"].includes(result.decision)){
           claimAttempted=priorClaimed;
           // Known rejection: no provider dispatch occurred for this subcall.
           // Existing measured calls remain eligible for settlement.
+          if(result.decision==="ineligible") throw new AtomicUsageError("Tutoring access is not currently approved.",403);
           if(result.decision==="concurrency_limited") throw new AtomicUsageError("You have two tutoring requests still in progress. Please finish one or try again shortly.",429);
           throw new AtomicUsageError("AI tutoring is temporarily unavailable.",503);
         }
@@ -213,7 +216,9 @@ export async function beginUsageScope({rpc,policy,maxCalls,maxOutputTokens,force
       const governed=governTutorParams(p);
       return safetyCheckedCompletion(
         ()=>call(create,governed,o),
-        (text,signal)=>client.moderations.create({model:"omni-moderation-latest",input:text},{timeout:10000,maxRetries:0,signal}),
+        async(text,signal)=>{await beforeModeration?.();
+          if(signal?.aborted) throw unavailable();
+          return client.moderations.create({model:"omni-moderation-latest",input:text},{timeout:10000,maxRetries:0,signal});},
         governed,obj(o)&&o.signal instanceof AbortSignal?o.signal:undefined
       );
     }) as unknown as typeof resource.create;

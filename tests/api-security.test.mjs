@@ -163,6 +163,11 @@ function loadRoute(name, services) {
   const require = createRequire(import.meta.url);
   new Function('exports', 'require', js)(exports, (id) => {
     if (id === '@/lib/apiSecurity') return api;
+    if (id === '@/lib/topicGuardrails') {
+      const topic={};
+      const code=ts.transpileModule(fs.readFileSync('src/lib/topicGuardrails.ts','utf8'),{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}}).outputText;
+      new Function('exports','require',code)(topic,require);return topic;
+    }
     if (id === '@/lib/studentModeration') {
       const safety={};
       const compile=path=>ts.transpileModule(fs.readFileSync(path,'utf8'),{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}}).outputText;
@@ -292,4 +297,20 @@ test('tutor policy refuses academic-framed misuse before any provider or account
   assert.equal(response.status,200);assert.equal(response.headers.get('cache-control'),'no-store');
   const result=await response.json();assert.equal(result.safetyNotice,true);assert.equal(typeof result.message,'string');
  }
+});
+
+test('both paid endpoints reject ineligible or forged age claims before storage or generation',async()=>{
+ const previous=process.env.OPENAI_API_KEY;
+ process.env.OPENAI_API_KEY='fixture-only';
+ try {
+  for(const [name,body] of [
+   ['demo-help',{message:'Solve 3x=12.',mode:'general',ageBand:'18_plus',eligible:true}],
+   ['analyze-homework',{fileType:'image/png',fileDataUrl:'data:image/png;base64,iVBORw0KGgo=',targetPrompt:'Solve 3x=12.',ageBand:'18_plus',eligible:true}]
+  ]) {
+   const calls=[];
+   const route=loadRoute(name,{getBearerToken:()=> 'fixture-token',getAuthenticatedUser:async()=>({id:'verified-user',user_metadata:{age_band:'18_plus',eligible:true}}),getTutorEligibility:async token=>{calls.push(token);return false;},createSupabaseServerClient:()=>{throw Error('unexpected storage');}});
+   const result=await route.POST(new Request(`https://example.com/api/${name}`,{method:'POST',body:JSON.stringify(body)}));
+   assert.equal(result.status,403,name);assert.deepEqual(calls,['fixture-token']);assert.equal(result.headers.get('cache-control'),'no-store');
+  }
+ } finally {if(previous===undefined)delete process.env.OPENAI_API_KEY;else process.env.OPENAI_API_KEY=previous;}
 });

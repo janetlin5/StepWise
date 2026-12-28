@@ -2,7 +2,6 @@ import { StudentSafetyError, assertTutorOutput } from "@/lib/studentModeration";
 import { containsDirectIdentifier, hasExplicitDistress, DISTRESS_NOTICE, PRIVACY_NOTICE, UPLOAD_LABEL, tutorRequestNotice } from "@/lib/studentSafety";
 import { preflightRequest, admitVerifiedAccount } from "@/lib/requestAdmission";
 import { paidAiAllowed } from "@/lib/deploymentIsolation";
-import { prepareAnonymousUsage, trialIdentity, type TrialIdentity } from "@/lib/anonymousUsage";
 import { AtomicUsageError, prepareAtomicUsage, type AtomicUsageScope } from "@/lib/atomicUsage";
 import { authorizeSession } from "@/lib/sessionOwnership";
 import { ApiInputError, readJsonObject, requireTextWithinLimit, validateLearningProfile, sanitizeTutoringSignals } from "@/lib/apiSecurity";
@@ -16,6 +15,7 @@ import type { LearningProfile } from "@/lib/learningProfile";
 import {
   createSupabaseServerClient,
   getAuthenticatedUser,
+  getTutorEligibility,
   getBearerToken,
 } from "@/lib/usageLimits";
 import {
@@ -352,8 +352,6 @@ export async function POST(request: Request) {
   const startedAt = performance.now();
   let previousMark = startedAt;
   let usageScope: AtomicUsageScope | undefined;
-  let guestIdentity: TrialIdentity | undefined;
-  const guestResponse = <T extends NextResponse>(response:T,used:number) => guestIdentity!.attach(response,used);
   const mark = (stage: string) => {
     const now = performance.now();
     console.info("Tutor timing", {
@@ -470,6 +468,8 @@ export async function POST(request: Request) {
     const accessToken = getBearerToken(request);
     if (request.headers.has('authorization') && !accessToken) return NextResponse.json({message:'Please sign in with a valid account.'},{status:401});
     const user = await getAuthenticatedUser(accessToken);
+    if (!accessToken || !user || user.is_anonymous) return NextResponse.json({message:"Sign in with an approved account to use tutoring."},{status:401,headers:{"Cache-Control":"no-store"}});
+    if (!await getTutorEligibility(accessToken)) return NextResponse.json({message:"Tutoring access is not currently approved for this account."},{status:403,headers:{"Cache-Control":"no-store"}});
     if (user && !user.is_anonymous) {
       const accountAdmission = admitVerifiedAccount("demo-help", user.id);
       if (accountAdmission) return accountAdmission;
@@ -496,8 +496,6 @@ export async function POST(request: Request) {
     let activeSessionId = body.sessionId;
     let worksheetContext = normalizeWorksheetContext(body.worksheetContext);
     
-    if ((accessToken && !user) || user?.is_anonymous) return NextResponse.json({ message: "Please sign in with a valid account." }, { status: 401 });
-    if (!user) guestIdentity=trialIdentity(request);
 
     if (user) {
       activeSessionId = await authorizeSession(createSupabaseServerClient(accessToken), activeSessionId, user.id);
@@ -540,9 +538,8 @@ export async function POST(request: Request) {
     });
     const mode = routedIntent.effectiveMode;
     const eventType: UsageEventType = mode === "generate_practice" ? "practice_generation" : "ai_message";
-    usageScope = user ? await prepareAtomicUsage({request,userId:user.id,eventType,payload:body,
-      models:[process.env.OPENAI_MODEL ?? "gpt-4.1-mini"],maxCalls:3,maxOutputTokens:700}) : await prepareAnonymousUsage({identity:guestIdentity!,request,eventType,payload:body,maxCalls:3,maxOutputTokens:500});
-    const anonymousUsage=guestIdentity?{get used(){return usageScope!.used!;},limit:5}:null;
+    usageScope = await prepareAtomicUsage({request,accessToken,userId:user.id,eventType,payload:body,
+      models:[process.env.OPENAI_MODEL ?? "gpt-4.1-mini"],maxCalls:3,maxOutputTokens:700});
     const openai = usageScope.meter(new OpenAI({apiKey:process.env.OPENAI_API_KEY,timeout:45000,maxRetries:0}));
     let problem =
       referencedWorksheetProblem?.extractedText ||
@@ -814,9 +811,8 @@ export async function POST(request: Request) {
       await persistTutorResponse(message).catch(() => {});
       const practiceResponse = NextResponse.json({
         message, currentProblem: problem, sessionId: activeSessionId,
-        anonymousUsage: anonymousUsage ? { used: anonymousUsage.used, limit: anonymousUsage.limit } : undefined,
       });
-      return anonymousUsage ? guestResponse(practiceResponse, anonymousUsage.used) : practiceResponse;
+      return practiceResponse;
     }
 
     if (answerCheckIntent) {
@@ -855,20 +851,8 @@ export async function POST(request: Request) {
         message,
         answerEvaluation: answerEvaluation ? { verdict: answerEvaluation.verdict, completedProblem: evaluatedCompletion } : undefined,
         sessionId: activeSessionId,
-        anonymousUsage: anonymousUsage
-          ? {
-              used: anonymousUsage.used,
-              limit: anonymousUsage.limit,
-            }
-          : undefined,
       };
       const answerResponse = NextResponse.json(answerResponseBody);
-      if (anonymousUsage) {
-        return guestResponse(
-          answerResponse,
-          anonymousUsage.used
-        );
-      }
       return answerResponse;
     } else {
       const generate = (signal: AbortSignal) => openai.chat.completions.create({
@@ -942,9 +926,6 @@ ${studentMessage}
         meta: {
           requestId,
           sessionId: activeSessionId,
-          anonymousUsage: anonymousUsage
-            ? { used: anonymousUsage.used, limit: anonymousUsage.limit }
-            : undefined,
         },
         onStage: mark,
       });
@@ -957,12 +938,6 @@ ${studentMessage}
           "X-Accel-Buffering": "no",
         },
       });
-      if (anonymousUsage) {
-        return guestResponse(
-          streamResponse,
-          anonymousUsage.used
-        );
-      }
       return streamResponse;
     }
 
@@ -975,8 +950,7 @@ ${studentMessage}
       return NextResponse.json({ message: error.message }, { status: error.status });
     }
     if (error instanceof AtomicUsageError) {
-      const response=NextResponse.json({message:error.message,...(guestIdentity && error.status===429?{used:5,limit:5,anonymousUsage:{used:5,limit:5}}:{})},{status:error.status});
-      return guestIdentity?guestIdentity.attach(response,error.status===429?5:usageScope?.used):response;
+      return NextResponse.json({message:error.message},{status:error.status,headers:{"Cache-Control":"no-store"}});
     }
     console.error("Demo help API error:");
 
@@ -987,7 +961,7 @@ ${studentMessage}
       },
       { status: 500 }
     );
-    return guestIdentity?guestIdentity.attach(failedResponse,usageScope?.used):failedResponse;
+    return failedResponse;
   }
 }
 

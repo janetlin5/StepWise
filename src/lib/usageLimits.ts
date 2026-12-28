@@ -63,3 +63,18 @@ export function createSupabaseServerClient(accessToken: string | null) {
   });
 }
 
+
+// Admission is a fresh JWT-bound database decision. Never trust user metadata,
+// browser-supplied age, or a service-role lookup in place of the live session.
+export async function getTutorEligibility(accessToken: string | null): Promise<boolean> {
+  if (!accessToken) return false;
+  try {
+    const {url,anonKey}=serverSupabaseConfig(deploymentMode(process.env),process.env.NEXT_PUBLIC_SUPABASE_URL,process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY,process.env.SUPABASE_SERVICE_ROLE_KEY);
+    const client=createClient(url,anonKey,{
+      auth:{persistSession:false,autoRefreshToken:false},
+      global:{headers:{Authorization:`Bearer ${accessToken}`}}
+    });
+    const {data,error}=await client.rpc('stepwise_tutor_eligible');
+    return !error && data===true;
+  } catch { return false; }
+}

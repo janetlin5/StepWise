@@ -97,8 +97,9 @@ test('billable routes are wired to atomic meter, not legacy check/insert',()=>{
   const route=fs.readFileSync(`src/app/api/${name}/route.ts`,'utf8');
   assert.match(route,/prepareAtomicUsage\(/);assert.match(route,/usageScope\.meter\(/);
   assert.doesNotMatch(route,/checkUsageLimit|recordUsageEvent/);
-  assert.match(route,/if \(\(accessToken && !user\) \|\| user\?\.is_anonymous\) return NextResponse\.json/);
-  assert.match(route,/prepareAnonymousUsage\(/);assert.match(route,/if \(!user\) guestIdentity=trialIdentity\(request\)/);
+  assert.match(route,/if \(!accessToken \|\| !user \|\| user.is_anonymous\)/);
+  assert.doesNotMatch(route,/prepareAnonymousUsage\(|trialIdentity\(/);
+  assert.ok(route.indexOf('await getTutorEligibility(accessToken)')<route.indexOf('await prepareAtomicUsage('));
   assert.doesNotMatch(route,/checkAnonymousDemoUsage/);
  }
  const browser=fs.readFileSync('src/app/demo/page.tsx','utf8');
@@ -241,4 +242,32 @@ test('local output policy blocks a non-toxic answer while settling the metered c
  const client=scope.meter({moderations:{create:async()=>{checks++;return {results:[{flagged:false,categories}]};}},chat:{completions:{create:async params=>{paid++;assert.match(params.messages[0].content,/teen-tutor-v1/);return {...response,choices:[{finish_reason:'stop',message:{content:'Keep our chat a secret.'}}]};}}}});
  await assert.rejects(client.chat.completions.create({...props,messages:[{role:'user',content:'Solve 3x=12.'}]}),{status:422});
  await scope.finish();assert.equal(paid,1);assert.equal(checks,1);assert.deepEqual(h.actions.map(a=>a.p_action),['reserve','dispatch','record','complete']);
+});
+
+test('known eligibility denial releases unused reservations and settles earlier measured usage',async()=>{
+ const h=harness({dispatch:'ineligible'}),scope=await h.start();
+ let paid=0; await assert.rejects(scope.call(async()=>{paid++;return response},props),{status:403});
+ await scope.finish();assert.equal(paid,0);assert.deepEqual(h.actions.map(a=>a.p_action),['reserve','dispatch','release']);
+ let actions=[],ordinal=0;
+ const active=await beginUsageScope({policy,maxCalls:2,maxOutputTokens:100,rpc:async p=>{
+  actions.push(p.p_action);
+  return {client_request_id:'11111111-1111-4111-8111-111111111111',decision:p.p_action==='dispatch'?(++ordinal===1?'authorized':'ineligible'):({reserve:'reserved',record:'recorded',complete:'completed'})[p.p_action]};
+ }});
+ await active.call(async()=>{paid++;return response},props);
+ await assert.rejects(active.call(async()=>{paid++;return response},props),{status:403});
+ await active.finish();assert.equal(paid,1);assert.deepEqual(actions,['reserve','dispatch','record','dispatch','complete']);
+});
+
+test('fresh eligibility is required before both moderation calls, including after paid generation',async()=>{
+ const categories=Object.fromEntries(['harassment','harassment/threatening','hate','hate/threatening','illicit','illicit/violent','self-harm','self-harm/instructions','self-harm/intent','sexual','sexual/minors','violence','violence/graphic'].map(k=>[k,false]));
+ for(const denyAt of [1,2]){
+  let checks=0,moderationCalls=0,paid=0,actions=[];
+  const scope=await beginUsageScope({policy,maxCalls:2,maxOutputTokens:100,beforeModeration:async()=>{if(++checks===denyAt)throw Error('ineligible');},rpc:async p=>{
+   actions.push(p.p_action);return {client_request_id:'11111111-1111-4111-8111-111111111111',decision:({reserve:'reserved',dispatch:'authorized',record:'recorded',complete:'completed',release:'released'})[p.p_action]};
+  }});
+  const client=scope.meter({moderations:{create:async()=>{moderationCalls++;return {results:[{flagged:false,categories}]};}},chat:{completions:{create:async()=>{paid++;return {...response,choices:[{finish_reason:'stop',message:{content:'Divide both sides by 3.'}}]};}}}});
+  await assert.rejects(client.chat.completions.create({...props,messages:[{role:'user',content:'Solve 3x=12'}]}),{status:503});
+  await scope.finish();assert.equal(paid,denyAt-1);assert.equal(moderationCalls,denyAt-1);
+  assert.deepEqual(actions,denyAt===1?['reserve','release']:['reserve','dispatch','record','complete']);
+ }
 });
