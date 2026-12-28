@@ -63,3 +63,9 @@ Require the versioned offline corpus and all CI regressions to pass. The [evalua
 
 ## Phase 2F.3 — student eligibility foundation
 The candidate keeps hosted AI closed and disallows anonymous AI at the route and dispatch boundaries. Require the [operator-reviewed, expiring eligibility foundation](../docs/phase-2f3-pilot-eligibility.md), independent reconstruction and post-eligibility SQL regression plus application tests. No real approvals or signup launch; actual age and guardian verification, jurisdiction/provider data review, pre-account enrollment controls (including OAuth/direct Auth), retention and human safety response, staging deployment plus live safety evidence and explicit owner authorization remain release blockers.
+
+## Phase 2F.4A — guest practice
+Public prepared practice at /try has no AI dispatch, free text, uploads, or persistent learning data. /demo is account-gated. Verify real protected-preview interactions and platform logging/retention before student release.
+
+## Phase 2F.4B — closed enrollment
+Require the [closed enrollment design](../docs/phase-2f4b-closed-enrollment.md), native Auth signup restriction and independently verified configured Before User Created reject-all hook on staging, plus SQL and app regressions. No actual age assurance, consent verification, invitations, or OAuth enrollment are activated. Managed Auth configuration must be included in recovery evidence; a database backup alone does not restore it. Real pilot access remains blocked pending reviewed enrollment, guardian, provider, jurisdiction, retention, and safety evidence.

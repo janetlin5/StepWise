@@ -3442,21 +3442,16 @@ function AccountTutor({ expectedUserId }: { expectedUserId: string }) {
                   {usageLimitReached && (
                     <div className="mx-auto max-w-xl rounded-[1.75rem] bg-white p-6 text-center text-slate-900 shadow-sm ring-1 ring-slate-200">
                       <p className="text-lg font-semibold text-slate-950">
-                        {serverLimitReached
-                          ? "Your free tutoring limit is reached for now."
-                          : `You’ve used all ${DEMO_LIMIT} free demo interactions.`}
+                        Your tutoring access is currently limited.
                       </p>
                       <p className="mt-2 text-sm leading-6 text-slate-500">
-                        {serverLimitReached
-                          ? serverLimitMessage ||
-                            "Come back later or create an account to keep your tutoring memory."
-                          : "Create a free account to continue. Each tutor reply, including a generated practice question, uses one demo interaction."}
+                        {serverLimitMessage || "Come back later or try sample practice."}
                       </p>
                       <Link
-                        href="/login"
+                        href="/try"
                         className="mt-4 inline-block rounded-full bg-cyan-500 px-5 py-2.5 text-sm font-semibold text-white hover:bg-cyan-400"
                       >
-                        {serverLimitReached ? "View Account" : "Create Free Account"}
+                        Try free practice
                       </Link>
                     </div>
                   )}
@@ -3597,12 +3592,10 @@ function AccountTutor({ expectedUserId }: { expectedUserId: string }) {
               {usageLimitReached && (
                 <div className="mt-3 text-center">
                   <Link
-                    href="/login"
+                    href="/dashboard"
                     className="text-sm font-semibold text-cyan-700 hover:text-cyan-800"
                   >
-                    {serverLimitReached
-                      ? "View account options"
-                      : "Create a free account to continue"}
+                    View account options
                   </Link>
                 </div>
               )}

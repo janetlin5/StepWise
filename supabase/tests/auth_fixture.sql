@@ -5,6 +5,8 @@ SELECT 'CREATE ROLE authenticated NOLOGIN' WHERE NOT EXISTS (SELECT FROM pg_role
 \gexec
 SELECT 'CREATE ROLE service_role NOLOGIN BYPASSRLS' WHERE NOT EXISTS (SELECT FROM pg_roles WHERE rolname='service_role')
 \gexec
+SELECT 'CREATE ROLE supabase_auth_admin NOLOGIN' WHERE NOT EXISTS (SELECT FROM pg_roles WHERE rolname='supabase_auth_admin')
+\gexec
 CREATE SCHEMA auth;
 CREATE TABLE auth.users(id uuid PRIMARY KEY,email text,is_anonymous boolean NOT NULL DEFAULT false,banned_until timestamptz,deleted_at timestamptz);
 CREATE TABLE auth.sessions(id uuid PRIMARY KEY,user_id uuid NOT NULL REFERENCES auth.users(id) ON DELETE CASCADE,not_after timestamptz);

@@ -110,7 +110,7 @@ export default function Home() {
               href="/login"
               className="rounded-full border border-slate-200 bg-white px-4 py-2 text-sm font-semibold text-slate-700 transition hover:border-slate-300 hover:bg-slate-50"
             >
-              Create Free Account
+              Sign in
             </Link>
           </div>
         </div>
@@ -128,7 +128,7 @@ export default function Home() {
 
           <p className="mx-auto mt-5 max-w-2xl text-lg leading-8 text-slate-600">
             StepWise coaches students through problems one step at a time, so
-            they build confidence instead of just copying a final answer. Try sample practice without an account; personalized AI requires an eligible account.
+            they build confidence instead of just copying a final answer. Try sample practice without an account; personalized AI requires an eligible account. New enrollment is currently closed.
           </p>
 
           <div className="mt-7 flex flex-col justify-center gap-3 sm:flex-row">
@@ -142,7 +142,7 @@ export default function Home() {
               href="/login"
               className="rounded-full bg-white px-7 py-3.5 text-base font-semibold text-slate-700 shadow-sm shadow-slate-200 ring-1 ring-slate-200 transition hover:-translate-y-0.5 hover:text-slate-950"
             >
-              Create Free Account
+              Sign in
             </Link>
           </div>
         </div>
@@ -391,7 +391,7 @@ export default function Home() {
               href="/login"
               className="rounded-full bg-white/10 px-7 py-3.5 font-semibold text-white ring-1 ring-white/20 transition hover:-translate-y-0.5 hover:bg-white/15"
             >
-              Create Free Account
+              Sign in
             </Link>
           </div>
         </div>
