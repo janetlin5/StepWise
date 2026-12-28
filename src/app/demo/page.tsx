@@ -2,7 +2,8 @@
 
 import { containsDirectIdentifier, hasExplicitDistress, DISTRESS_NOTICE, PRIVACY_NOTICE, UPLOAD_LABEL, tutorRequestNotice } from "@/lib/studentSafety";
 
-import { readAnonymousTranscript, writeAnonymousTranscript, clearAnonymousTranscript } from "@/lib/anonymousTranscript";
+import { accountWorkspaceUser, accountWorkspaceAuthorization } from "@/lib/accountWorkspace";
+import { clearAnonymousTranscript } from "@/lib/anonymousTranscript";
 import { getHomeworkReadingRegions, getHomeworkImageSize } from "@/lib/homeworkImage";
 import { hasAnswerCheckIntent, hasProposedNumericAnswer } from "@/lib/answerCheckIntent";
 import Link from "next/link";
@@ -164,7 +165,6 @@ type PracticeQueueItem = {
 };
 
 const DEMO_LIMIT = 5;
-const anonymousDemoUsageCookie = "stepwise_trial_usage";
 
 const focusAreas = ["Problem setup", "Step-by-step reasoning", "Accuracy check"];
 
@@ -183,37 +183,6 @@ const emptyFocusHints = [
 
 const initialTutorMessage =
   "Let’s work through it together.\nPaste a problem, upload homework, or show me where you got stuck. I’ll help you reason through the next step.";
-
-function getAnonymousDemoUsageFromCookie() {
-  if (typeof document === "undefined") return 0;
-
-  const rawCookie = document.cookie
-    .split(";")
-    .map((cookie) => cookie.trim())
-    .find((cookie) => cookie.startsWith(`${anonymousDemoUsageCookie}=`));
-
-  if (!rawCookie) return 0;
-
-  try {
-    const rawValue = decodeURIComponent(
-      rawCookie.slice(anonymousDemoUsageCookie.length + 1)
-    );
-    // Signed format is "<json>.<signature>"; the server verifies the
-    // signature, the client only needs the JSON payload for the counter.
-    const signatureBoundary = rawValue.lastIndexOf("}.");
-    const payload = signatureBoundary >= 0
-      ? rawValue.slice(0, signatureBoundary + 1)
-      : rawValue;
-    const parsed = JSON.parse(payload) as { used?: number };
-    const used = Number(parsed.used);
-
-    if (!Number.isFinite(used) || used < 0) return 0;
-
-    return Math.min(Math.floor(used), DEMO_LIMIT);
-  } catch {
-    return 0;
-  }
-}
 
 const practiceTopics = [
   "Algebra",
@@ -802,9 +771,62 @@ function normalizeCropRegion(crop: CropRegion) {
   };
 }
 
+// Mount the private workspace only for an account session. This is a UX
+// boundary, not authorization: the API independently verifies the live session
+// and student eligibility before paid dispatch.
 export default function DemoPage() {
+  const [gate, setGate] = useState<{ status: "loading" | "guest" | "error" } | { status: "account"; userId: string }>({ status: "loading" });
+  const [retry, setRetry] = useState(0);
+
+  useEffect(() => {
+    let active = true;
+    let received = false;
+    // Retire the legacy anonymous transcript without reading or migrating it.
+    try { clearAnonymousTranscript(window.sessionStorage); } catch { /* Storage unavailable. */ }
+    const timeout = window.setTimeout(() => {
+      if (active && !received) setGate({ status: "error" });
+    }, 10000);
+    const applySession = (session: { user: { id: string; is_anonymous?: boolean }; access_token: string } | null) => {
+      if (!active) return;
+      window.clearTimeout(timeout);
+      const userId = accountWorkspaceUser(session);
+      setGate(userId ? { status: "account", userId } : { status: "guest" });
+    };
+    const { data: { subscription } } = supabase.auth.onAuthStateChange((_event, session) => {
+      received = true;
+      applySession(session);
+    });
+    void supabase.auth.getSession().then(({ data, error }) => {
+      if (!active || received) return;
+      if (error) setGate({ status: "error" });
+      else applySession(data.session);
+    }).catch(() => {
+      if (active && !received) setGate({ status: "error" });
+    });
+    return () => { active = false; window.clearTimeout(timeout); subscription.unsubscribe(); };
+  }, [retry]);
+
+  if (gate.status === "account") return <AccountTutor key={gate.userId} expectedUserId={gate.userId} />;
+  return (
+    <main className="min-h-screen bg-[#f7fafc] px-5 py-12 text-slate-950">
+      <section className="mx-auto max-w-lg rounded-3xl bg-white p-7 shadow-sm ring-1 ring-slate-200">
+        <Link href="/" aria-label="StepWise home"><BrandLogo className="text-xl" /></Link>
+        <h1 className="mt-6 text-2xl font-bold">Personalized tutoring</h1>
+        <p role="status" className="mt-3 leading-7 text-slate-600">
+          {gate.status === "loading" ? "Checking account access…" : gate.status === "error" ? "We couldn’t check your account. You can still try sample practice." : "Personalized tutoring requires an eligible account. Try sample practice without signing in."}
+        </p>
+        <div className="mt-6 flex flex-wrap gap-3">
+          <Link href="/try" prefetch={false} className="rounded-full bg-cyan-700 px-5 py-3 text-sm font-semibold text-white">Try free practice</Link>
+          {gate.status !== "loading" && <Link href="/login" prefetch={false} className="rounded-full border border-slate-200 px-5 py-3 text-sm font-semibold">Sign in</Link>}
+          {gate.status === "error" && <button type="button" onClick={() => { setGate({ status: "loading" }); setRetry(value => value + 1); }} className="rounded-full border border-slate-200 px-5 py-3 text-sm font-semibold">Retry</button>}
+        </div>
+      </section>
+    </main>
+  );
+}
+
+function AccountTutor({ expectedUserId }: { expectedUserId: string }) {
   const chatEndRef = useRef<HTMLDivElement | null>(null);
-  const [anonymousStorageReady, setAnonymousStorageReady] = useState(false);
   const transcriptAuthRef = useRef<string | null | undefined>(undefined);
   const [problem, setProblem] = useState("");
   const [currentProblem, setCurrentProblem] = useState("");
@@ -915,11 +937,11 @@ export default function DemoPage() {
     const authTimeout = window.setTimeout(() => {
       if (active && !receivedAuthEvent) setAccessStatus("error");
     }, 10000);
-    const applySession = (session: { user: { id: string }; access_token: string } | null) => {
+    const applySession = (session: { user: { id: string; is_anonymous?: boolean }; access_token: string } | null) => {
       if (!active) return;
       window.clearTimeout(authTimeout);
       setAccessStatus("ready");
-      const userId = session?.user.id ?? null;
+      const userId = accountWorkspaceUser(session) === expectedUserId ? expectedUserId : null;
       const previousUser = transcriptAuthRef.current;
       if (previousUser !== userId) {
         setServerLimitReached(false);
@@ -927,36 +949,17 @@ export default function DemoPage() {
         setLearningProfile(createDefaultLearningProfile());
       }
       transcriptAuthRef.current = userId;
-      setIsLoggedIn(Boolean(session?.access_token));
+      setIsLoggedIn(Boolean(userId));
       setCurrentUserId(userId);
       if (userId) {
-        setAnonymousStorageReady(false);
         try { clearAnonymousTranscript(window.sessionStorage); } catch { /* Unavailable storage. */ }
         if (previousUser !== userId) void loadRemoteLearningProfile(userId, () => active && transcriptAuthRef.current === userId);
         const resumeSessionId = getSessionIdFromUrl();
         if (resumeSessionId) void loadConversation(resumeSessionId);
       } else {
-        if (previousUser === undefined) {
-          // Restore only after mount and confirmed anonymous authentication.
-          // Explicit saved-session links must not show a different local chat.
-          if (!getSessionIdFromUrl()) {
-            try {
-              const stored = readAnonymousTranscript(window.sessionStorage);
-              if (stored) {
-                setSessionId(stored.sessionId);
-                setCurrentProblem(stored.currentProblem);
-                setProblem(stored.problem);
-                setAttempt(stored.draft);
-                if (stored.messages.length) setMessages(stored.messages);
-              }
-            } catch { /* Browser can deny access to sessionStorage itself. */ }
-          }
-        } else if (previousUser) {
-          // Never copy the account's transcript into anonymous storage on logout.
-          startNewConversation();
-        }
-        setAnonymousStorageReady(true);
-        setInteractions(getAnonymousDemoUsageFromCookie());
+        // The parent gate unmounts this workspace on logout or account switch.
+        if (previousUser) startNewConversation();
+        setInteractions(0);
       }
     };
     const { data: { subscription } } = supabase.auth.onAuthStateChange((_event, session) => {
@@ -971,18 +974,7 @@ export default function DemoPage() {
       if (active && !receivedAuthEvent) setAccessStatus("error");
     });
     return () => { active = false; window.clearTimeout(authTimeout); subscription.unsubscribe(); };
-  }, [authRetry]);
-
-  useEffect(() => {
-    if (!anonymousStorageReady || isLoggedIn || transcriptAuthRef.current !== null ||
-      isTutorRequestPending || streamingMessageId !== null || isExtracting) return;
-    try {
-      writeAnonymousTranscript(window.sessionStorage, {
-        version: 1, sessionId, messages, currentProblem, problem, draft: attempt,
-      });
-    } catch { /* Storage may be disabled. */ }
-  }, [anonymousStorageReady, isLoggedIn, isTutorRequestPending, streamingMessageId,
-    isExtracting, sessionId, messages, currentProblem, problem, attempt]);
+  }, [authRetry, expectedUserId]);
 
   function getSessionIdFromUrl() {
     if (typeof window === "undefined") return "";
@@ -1060,7 +1052,7 @@ export default function DemoPage() {
     };
   }
 
-  const accessReady = accessStatus === "ready";
+  const accessReady = accessStatus === "ready" && isLoggedIn;
   const reachedDemoLimit = interactions >= DEMO_LIMIT;
   const localDemoLocked = !isLoggedIn && reachedDemoLimit;
   const usageLimitReached = localDemoLocked || serverLimitReached;
@@ -1411,15 +1403,7 @@ export default function DemoPage() {
     const {
       data: { session },
     } = await supabase.auth.getSession();
-    const accessToken = session?.access_token;
-
-    setIsLoggedIn(Boolean(accessToken));
-
-    return accessToken
-      ? {
-          Authorization: `Bearer ${accessToken}`,
-        }
-      : {};
+    return accountWorkspaceAuthorization(session, expectedUserId);
   }
 
   async function loadConversationHistory() {
@@ -1935,7 +1919,6 @@ export default function DemoPage() {
           targetPrompt,
           cropRegion,
           sessionId,
-          learningProfile: isLoggedIn ? undefined : learningProfile,
           conversationHistory: messages.map((message) => ({
             role: message.role,
             content: message.content,
@@ -2519,8 +2502,7 @@ export default function DemoPage() {
             sessionId,
             worksheetContext: activeWorksheetContext,
             ...options,
-            learningProfile: isLoggedIn ? undefined : learningProfile,
-            tutoringSignals: {
+              tutoringSignals: {
               ...currentTutoringSignals,
               activeConfusionSignal:
                 currentTutoringSignals.activeConfusionSignal ||

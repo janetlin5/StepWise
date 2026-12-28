@@ -74,7 +74,7 @@ const featureCards = [
     label: "Upload",
     title: "Homework screenshots",
     description:
-      "Turn a photo or screenshot into a tutoring session focused on the student's actual work.",
+      "Turn a photo or screenshot into a tutoring session focused on the student's actual work (eligible accounts).",
   },
   {
     label: "Coach",
@@ -101,7 +101,7 @@ export default function Home() {
 
           <div className="flex items-center gap-3">
             <Link
-              href="/demo"
+              href="/try"
               className="rounded-full bg-cyan-500 px-4 py-2 text-sm font-semibold text-white shadow-sm shadow-cyan-200 transition hover:-translate-y-0.5 hover:bg-cyan-600"
             >
               Try Free Demo
@@ -128,12 +128,12 @@ export default function Home() {
 
           <p className="mx-auto mt-5 max-w-2xl text-lg leading-8 text-slate-600">
             StepWise coaches students through problems one step at a time, so
-            they build confidence instead of just copying a final answer.
+            they build confidence instead of just copying a final answer. Try sample practice without an account; personalized AI requires an eligible account.
           </p>
 
           <div className="mt-7 flex flex-col justify-center gap-3 sm:flex-row">
             <Link
-              href="/demo"
+              href="/try"
               className="rounded-full bg-slate-950 px-8 py-3.5 text-base font-semibold text-white shadow-lg shadow-slate-300 transition hover:-translate-y-0.5 hover:bg-slate-800"
             >
               Try Free Demo
@@ -150,22 +150,22 @@ export default function Home() {
         <div className="mx-auto mt-9 max-w-5xl stepwise-fade-in stepwise-delay-1">
           <div className="rounded-[2rem] bg-white p-3 text-left shadow-2xl shadow-slate-200/80 ring-1 ring-slate-200/80">
             <div className="grid gap-3 lg:grid-cols-[0.9fr_1.1fr]">
-              <Link href="/demo" aria-label="Start tutoring: paste a problem or attach homework" className="block rounded-[1.5rem] bg-slate-50 p-4 transition hover:bg-cyan-50 focus-visible:outline-2 focus-visible:outline-cyan-600">
+              <Link href="/try" aria-label="Try a sample practice problem" className="block rounded-[1.5rem] bg-slate-50 p-4 transition hover:bg-cyan-50 focus-visible:outline-2 focus-visible:outline-cyan-600">
                 <p className="text-xs font-semibold uppercase text-slate-400">
                   Start here
                 </p>
                 <div className="mt-3 rounded-3xl bg-white p-3 shadow-sm ring-1 ring-slate-200">
                   <div className="min-h-20 rounded-2xl bg-slate-50 px-4 py-3 text-sm leading-6 text-slate-500">
                     <span className="stepwise-type">
-                      Paste a math problem or upload a screenshot...
+                      Choose a sample math problem and work through each step...
                     </span>
                   </div>
                   <div className="mt-3 flex flex-wrap items-center justify-between gap-2">
                     <span className="rounded-full bg-cyan-50 px-3 py-1.5 text-xs font-semibold text-cyan-700">
-                      Attach homework
+                      Try a sample
                     </span>
                     <span className="text-xs text-slate-400">
-                      screenshot, photo, or PDF
+                      No account needed
                     </span>
                   </div>
                 </div>
@@ -186,7 +186,7 @@ export default function Home() {
                 <div className="flex items-center justify-between">
                   <div>
                     <p className="text-sm font-semibold text-slate-950">
-                      Live tutoring preview
+                      Sample tutoring preview
                     </p>
                     <p className="text-xs text-slate-500">
                       Guided reasoning, not answer dumping
@@ -228,7 +228,7 @@ export default function Home() {
 
                 <div className="mt-4 rounded-[1.35rem] bg-white p-2 shadow-sm ring-1 ring-cyan-100">
                   <div className="rounded-2xl bg-slate-50 px-4 py-3 text-sm text-slate-400">
-                    Type your next step...
+                    Choose your next step...
                   </div>
                   <div className="mt-2 flex flex-wrap gap-2 px-1 pb-1">
                     {["Hint", "Check reasoning", "Practice"].map((action) => (
@@ -327,7 +327,7 @@ export default function Home() {
                 happen, and suggests practice only after progress.
               </p>
               <Link
-                href="/demo"
+                href="/try"
                 className="mt-6 inline-block rounded-full bg-cyan-500 px-6 py-3 text-sm font-semibold text-white shadow-sm shadow-cyan-200 transition hover:-translate-y-0.5 hover:bg-cyan-600"
               >
                 Try Free Demo
@@ -377,12 +377,12 @@ export default function Home() {
             Build confidence one step at a time.
           </h2>
           <p className="mx-auto mt-3 max-w-xl leading-7 text-slate-300">
-            Try a guided tutoring session and see how StepWise helps students
+            Try a prepared practice session and see how StepWise helps students
             think through homework without answer dumping.
           </p>
           <div className="mt-6 flex flex-col justify-center gap-3 sm:flex-row">
             <Link
-              href="/demo"
+              href="/try"
               className="rounded-full bg-cyan-500 px-7 py-3.5 font-semibold text-white shadow-sm shadow-cyan-900/30 transition hover:-translate-y-0.5 hover:bg-cyan-400"
             >
               Try Free Demo
