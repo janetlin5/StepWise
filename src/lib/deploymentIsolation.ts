@@ -57,7 +57,9 @@ export function serverSupabaseConfig(mode: DeploymentMode, url?: string, anonKey
   return { ...config, serviceRoleKey };
 }
 
-// Preview cannot make paid calls, even if a key is accidentally added later.
+// Candidate release is intentionally closed in every hosted environment.
+// Reopening production requires reviewed server-enforced age eligibility and
+// explicit launch approval. No environment-variable bypass is provided.
 export function paidAiAllowed(env: Record<string, string | undefined>): boolean {
-  return deploymentMode(env) !== "preview";
+  return deploymentMode(env) === "local";
 }

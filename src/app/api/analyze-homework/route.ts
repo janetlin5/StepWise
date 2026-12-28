@@ -1,3 +1,4 @@
+import { StudentSafetyError } from "@/lib/studentModeration";
 import { containsDirectIdentifier, hasExplicitDistress, DISTRESS_NOTICE, PRIVACY_NOTICE, UPLOAD_LABEL } from "@/lib/studentSafety";
 import { preflightRequest, admitVerifiedAccount } from "@/lib/requestAdmission";
 import { paidAiAllowed } from "@/lib/deploymentIsolation";
@@ -257,7 +258,7 @@ export async function POST(request: Request) {
     }
 
     if (!paidAiAllowed(process.env)) {
-      return NextResponse.json({ message: "Paid AI is disabled in Preview." }, { status: 503 });
+      return NextResponse.json({ message: "AI tutoring is not enabled for this deployment." }, { status: 503 });
     }
 
     if (!process.env.OPENAI_API_KEY) {
@@ -494,6 +495,9 @@ ${exactCheck ? "Extract the original problem only. Do not solve or evaluate answ
     return response;
   } catch (error) {
     if (usageScope) await usageScope.finish().catch(() => {});
+    if (error instanceof StudentSafetyError) {
+      return NextResponse.json({ message: error.message }, { status: error.status, headers: { "Cache-Control": "no-store" } });
+    }
     if (error instanceof ApiInputError) {
       return NextResponse.json({ message: error.message }, { status: error.status });
     }

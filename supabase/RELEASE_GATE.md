@@ -51,3 +51,6 @@ See [Phase 1B.6 security readiness checklist](../docs/phase-1b6-security-readine
 
 ## Phase 1B.6A live-session gate
 Account APIs must authenticate through getUser and the user-bound live-session RPC; browser reads enforce restrictive live-session RLS. CI covers positive ownership and synthetic session revocation; live authentication/sign-out with disposable identities, actual backup restore, alert delivery and provider pilot remain separate release gates.
+
+## Phase 2F — student pilot launch
+Candidate deliberately denies hosted paid AI until server-enforced age eligibility and reviewed launch controls are implemented. Approved product audience: 13+ direct-to-consumer; not authorization to launch. See [teen-safe launch governance](../docs/phase-2f-ai-safety-launch-governance.md). No live moderation, paid AI, real student data, anonymous launch or uploads until applicable approval gates are met.

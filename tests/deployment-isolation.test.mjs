@@ -145,3 +145,8 @@ test('authenticated server requests require the live user session RPC with only 
   Object.assign(process.env,saved);
  }
 });
+
+test('candidate hosted launch stays closed regardless of a configured provider key or approval variable',()=>{
+ for(const VERCEL_ENV of ['preview','production']) assert.equal(g.paidAiAllowed({VERCEL:'1',VERCEL_ENV,OPENAI_API_KEY:'fixture',STEPWISE_STUDENT_LAUNCH_APPROVED:'true'}),false);
+ assert.equal(g.paidAiAllowed({}),true);
+});

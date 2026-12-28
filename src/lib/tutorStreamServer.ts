@@ -1,3 +1,4 @@
+import { StudentSafetyError } from "./studentModeration";
 type Chunk = {
   choices: { delta: { content?: string | null }; finish_reason?: string | null }[];
 };
@@ -46,9 +47,9 @@ export function createTutorStream({ generate, persist, meta, onStage, onFinally,
         await persist(text.trim());
         send("done", {});
         onStage("done");
-      } catch {
+      } catch (error) {
         onStage(cancelled ? "cancelled" : answerComplete ? "save_failed" : "generation_failed");
-        send("error", { phase: answerComplete ? "saving" : "generation" });
+        send("error", { phase: answerComplete ? "saving" : "generation", ...(error instanceof StudentSafetyError ? { safety: true } : {}) });
       } finally {
         clearInterval(heartbeat);
         abort.abort();

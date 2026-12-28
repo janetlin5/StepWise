@@ -2649,7 +2649,10 @@ export default function DemoPage() {
       setHintMenuOpen(false);
       return mode !== "generate_practice" || Boolean(data.currentProblem);
     } catch (error) {
-      if (error instanceof TutorStreamError && !error.answerComplete) {
+      if (error instanceof TutorStreamError && error.safetyBlocked) {
+        // Moderated refusals must not offer a replay of the blocked request.
+        setInterruptedRequest(null);
+      } else if (error instanceof TutorStreamError && !error.answerComplete) {
         setInterruptedRequest({ mode, studentMessage, options, requestId });
       }
       console.error(error);

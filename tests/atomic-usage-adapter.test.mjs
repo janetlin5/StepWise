@@ -5,8 +5,12 @@ import ts from 'typescript';
 import { createRequire } from 'node:module';
 const require=createRequire(import.meta.url);
 const exports={};
+const safety={};
+new Function('exports',ts.transpileModule(fs.readFileSync('src/lib/studentSafety.ts','utf8'),{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}}).outputText)(safety);
+const moderation={};
+new Function('exports','require',ts.transpileModule(fs.readFileSync('src/lib/studentModeration.ts','utf8'),{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}}).outputText)(moderation,id=>id==='./studentSafety'?safety:require(id));
 const js=ts.transpileModule(fs.readFileSync('src/lib/atomicUsage.ts','utf8'),{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}}).outputText;
-new Function('exports','require',js)(exports,id=>id==='server-only'?{}:id==='./usageLimits'?{}:require(id));
+new Function('exports','require',js)(exports,id=>id==='server-only'?{}:id==='./usageLimits'?{}:id==='./studentModeration'?moderation:require(id));
 const {beginUsageScope,readPricingPolicy}=exports;
 const rate={maxInputTokens:1000,inputMicrousdPerMillion:1000000,cachedInputMicrousdPerMillion:500000,outputMicrousdPerMillion:2000000,responseModels:['mock-1']};
 const policy={version:'test-v1',approvalHash:"\\xabababababababababababababababababababababababababababababababab",models:{mock:rate}};
@@ -214,4 +218,19 @@ test('registered concurrency rejection returns 429, never invokes provider, rele
  await scope.finish();await scope.finish();
  assert.equal(called,0);
  assert.deepEqual(h.actions.map(a=>a.p_action),['reserve','dispatch','release']);
+});
+
+test('moderation rejection preserves reservation and measured settlement boundaries',async()=>{
+ const categories=Object.fromEntries(["harassment","harassment/threatening","hate","hate/threatening","illicit","illicit/violent","self-harm","self-harm/instructions","self-harm/intent","sexual","sexual/minors","violence","violence/graphic"].map(key=>[key,false]));
+ for(const rejectAt of [1,2]){
+  const h=harness(),scope=await h.start();let moderationCalls=0,paidCalls=0;
+  const client=scope.meter({moderations:{create:async (params,opts)=>{
+   assert.equal(params.model,'omni-moderation-latest');assert.equal(opts.maxRetries,0);assert.equal(opts.timeout,10000);
+   return {results:[{flagged:++moderationCalls===rejectAt,categories}]};
+  }},chat:{completions:{create:async()=>{paidCalls++;return {...response,choices:[{finish_reason:'stop',message:{content:'Try dividing by 3.'}}]};}}}});
+  await assert.rejects(client.chat.completions.create({...props,messages:[{role:'user',content:'Solve 3x=12'}]}),{status:422});
+  await scope.finish();
+  assert.equal(paidCalls,rejectAt-1);
+  assert.deepEqual(h.actions.map(a=>a.p_action),rejectAt===1?['reserve','release']:['reserve','dispatch','record','complete']);
+ }
 });
