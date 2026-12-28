@@ -163,6 +163,13 @@ function loadRoute(name, services) {
   const require = createRequire(import.meta.url);
   new Function('exports', 'require', js)(exports, (id) => {
     if (id === '@/lib/apiSecurity') return api;
+    if (id === '@/lib/studentModeration') {
+      const safety={};
+      const compile=path=>ts.transpileModule(fs.readFileSync(path,'utf8'),{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}}).outputText;
+      new Function('exports','require',compile('src/lib/studentSafety.ts'))(safety,require);
+      const moderation={};
+      new Function('exports','require',compile('src/lib/studentModeration.ts'))(moderation,id=>id==='./studentSafety'?safety:require(id));return moderation;
+    }
     if (id === '@/lib/studentSafety') {
       const safety = {};
       const code=ts.transpileModule(fs.readFileSync('src/lib/studentSafety.ts','utf8'),{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}}).outputText;

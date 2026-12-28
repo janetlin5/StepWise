@@ -9,7 +9,9 @@ function load(path,dep){
  new Function('exports','require',ts.transpileModule(fs.readFileSync(path,'utf8'),{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}}).outputText)(out,dep);
  return out;
 }
-const atomic=load('src/lib/atomicUsage.ts',id=>id==='server-only'||id==='./usageLimits'?{}:req(id));
+const safety=load('src/lib/studentSafety.ts',req);
+const moderation=load('src/lib/studentModeration.ts',id=>id==='./studentSafety'?safety:req(id));
+const atomic=load('src/lib/atomicUsage.ts',id=>id==='server-only'||id==='./usageLimits'?{}:id==='./studentModeration'?moderation:req(id));
 const guest=load('src/lib/anonymousUsage.ts',id=>id==='server-only'||id==='./usageLimits'?{}:id==='./atomicUsage'?atomic:req(id));
 test('trusted edge only, signed identity, network pseudonymization, cookie forgery and expiry',()=>{
  const saved={...process.env};

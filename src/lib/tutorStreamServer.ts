@@ -36,13 +36,13 @@ export function createTutorStream({ generate, persist, meta, onStage, onFinally,
           if (token) {
             if (!text) onStage("first_token");
             text += token;
-            send("token", { text: token });
           }
         }
         // EOF or a token limit is not a successfully completed answer.
         if (finishReason !== "stop" || !text.trim()) throw new Error("Incomplete generation");
         onStage("generation_complete");
         answerComplete = true;
+        send("token", { text: text.trim() });
         send("answer_complete", { text: text.trim() });
         await persist(text.trim());
         send("done", {});

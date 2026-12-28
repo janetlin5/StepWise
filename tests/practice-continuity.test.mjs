@@ -99,7 +99,7 @@ test('malformed or truncated generated questions do not replace the active probl
   for (const output of [response({ firstStepQuestion: 'Try it' }), { choices: [{ finish_reason: 'length', message: { content: '{}' } }] }]) {
     const route = harness(async () => output);
     const result = await route.POST(request({ currentProblem: 'Solve 3x+5=17', message: 'Generate algebra practice', mode: 'generate_practice' }));
-    assert.equal(result.status, 500);
+    assert.equal(result.status, output.choices[0].finish_reason === 'stop' ? 500 : 503);
     assert.equal((await result.json()).currentProblem, undefined);
   }
 });
