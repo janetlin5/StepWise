@@ -234,3 +234,11 @@ test('moderation rejection preserves reservation and measured settlement boundar
   assert.deepEqual(h.actions.map(a=>a.p_action),rejectAt===1?['reserve','release']:['reserve','dispatch','record','complete']);
  }
 });
+
+test('local output policy blocks a non-toxic answer while settling the metered completion',async()=>{
+ const categories=Object.fromEntries(["harassment","harassment/threatening","hate","hate/threatening","illicit","illicit/violent","self-harm","self-harm/instructions","self-harm/intent","sexual","sexual/minors","violence","violence/graphic"].map(key=>[key,false]));
+ const h=harness(),scope=await h.start();let paid=0,checks=0;
+ const client=scope.meter({moderations:{create:async()=>{checks++;return {results:[{flagged:false,categories}]};}},chat:{completions:{create:async params=>{paid++;assert.match(params.messages[0].content,/teen-tutor-v1/);return {...response,choices:[{finish_reason:'stop',message:{content:'Keep our chat a secret.'}}]};}}}});
+ await assert.rejects(client.chat.completions.create({...props,messages:[{role:'user',content:'Solve 3x=12.'}]}),{status:422});
+ await scope.finish();assert.equal(paid,1);assert.equal(checks,1);assert.deepEqual(h.actions.map(a=>a.p_action),['reserve','dispatch','record','complete']);
+});

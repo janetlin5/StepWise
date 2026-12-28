@@ -1,7 +1,7 @@
 import "server-only";
 import { createHash, createHmac, randomUUID } from "node:crypto";
 import type OpenAI from "openai";
-import { safetyCheckedCompletion } from "./studentModeration";
+import { governTutorParams, safetyCheckedCompletion } from "./studentModeration";
 import { createSupabaseServerClient, type UsageEventType } from "./usageLimits";
 
 export class AtomicUsageError extends Error {
@@ -209,11 +209,14 @@ export async function beginUsageScope({rpc,policy,maxCalls,maxOutputTokens,force
   function meter(client:OpenAI):OpenAI{
     const resource=client.chat.completions;
     const create=resource.create.bind(resource) as unknown as (p:Record<string,unknown>,o?:unknown)=>Promise<unknown>;
-    resource.create=((p:Record<string,unknown>,o?:unknown)=>safetyCheckedCompletion(
-      ()=>call(create,p,o),
-      (text,signal)=>client.moderations.create({model:"omni-moderation-latest",input:text},{timeout:10000,maxRetries:0,signal}),
-      p,obj(o)&&o.signal instanceof AbortSignal?o.signal:undefined
-    )) as unknown as typeof resource.create;
+    resource.create=((p:Record<string,unknown>,o?:unknown)=>{
+      const governed=governTutorParams(p);
+      return safetyCheckedCompletion(
+        ()=>call(create,governed,o),
+        (text,signal)=>client.moderations.create({model:"omni-moderation-latest",input:text},{timeout:10000,maxRetries:0,signal}),
+        governed,obj(o)&&o.signal instanceof AbortSignal?o.signal:undefined
+      );
+    }) as unknown as typeof resource.create;
     return client;
   }
   return {call,finish,meter,estimate,get used(){return used;}};

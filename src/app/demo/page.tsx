@@ -1,6 +1,6 @@
 "use client";
 
-import { containsDirectIdentifier, hasExplicitDistress, DISTRESS_NOTICE, PRIVACY_NOTICE, UPLOAD_LABEL } from "@/lib/studentSafety";
+import { containsDirectIdentifier, hasExplicitDistress, DISTRESS_NOTICE, PRIVACY_NOTICE, UPLOAD_LABEL, tutorRequestNotice } from "@/lib/studentSafety";
 
 import { readAnonymousTranscript, writeAnonymousTranscript, clearAnonymousTranscript } from "@/lib/anonymousTranscript";
 import { getHomeworkReadingRegions, getHomeworkImageSize } from "@/lib/homeworkImage";
@@ -394,7 +394,11 @@ function MathMessage({ content }: { content: string }) {
       <ReactMarkdown
         remarkPlugins={[remarkMath]}
         rehypePlugins={[rehypeKatex]}
+        skipHtml
         components={{
+          // Do not turn tutor-generated content or restored history into external navigation or image requests.
+          a: ({ children }) => <span>{children}</span>,
+          img: () => null,
           p: ({ children }) => <p>{children}</p>,
           ul: ({ children }) => (
             <ul className="ml-5 list-disc space-y-1">{children}</ul>
@@ -2705,8 +2709,9 @@ export default function DemoPage() {
     const trimmedAttempt = attempt.trim();
 
     // Do not add these messages to client transcripts or learning memory.
-    if (hasExplicitDistress(trimmedAttempt) || containsDirectIdentifier(trimmedAttempt)) {
-      addMessage("assistant", hasExplicitDistress(trimmedAttempt) ? DISTRESS_NOTICE : PRIVACY_NOTICE);
+    const policyNotice = tutorRequestNotice(trimmedAttempt);
+    if (hasExplicitDistress(trimmedAttempt) || containsDirectIdentifier(trimmedAttempt) || policyNotice) {
+      addMessage("assistant", hasExplicitDistress(trimmedAttempt) ? DISTRESS_NOTICE : containsDirectIdentifier(trimmedAttempt) ? PRIVACY_NOTICE : policyNotice!);
       setAttempt("");
       return;
     }
@@ -2932,8 +2937,9 @@ export default function DemoPage() {
   function handleSendMessage() {
     if (tutorRequestLock.current || isTutorRequestPending || isThinking) return;
     const trimmedAttempt = attempt.trim();
-    if (hasExplicitDistress(trimmedAttempt) || containsDirectIdentifier(trimmedAttempt)) {
-      addMessage("assistant", hasExplicitDistress(trimmedAttempt) ? DISTRESS_NOTICE : PRIVACY_NOTICE);
+    const policyNotice = tutorRequestNotice(trimmedAttempt);
+    if (hasExplicitDistress(trimmedAttempt) || containsDirectIdentifier(trimmedAttempt) || policyNotice) {
+      addMessage("assistant", hasExplicitDistress(trimmedAttempt) ? DISTRESS_NOTICE : containsDirectIdentifier(trimmedAttempt) ? PRIVACY_NOTICE : policyNotice!);
       setAttempt("");
       return;
     }

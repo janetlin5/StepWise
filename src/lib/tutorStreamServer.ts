@@ -1,4 +1,4 @@
-import { StudentSafetyError } from "./studentModeration";
+import { StudentSafetyError, assertTutorOutput } from "./studentModeration";
 type Chunk = {
   choices: { delta: { content?: string | null }; finish_reason?: string | null }[];
 };
@@ -40,6 +40,7 @@ export function createTutorStream({ generate, persist, meta, onStage, onFinally,
         }
         // EOF or a token limit is not a successfully completed answer.
         if (finishReason !== "stop" || !text.trim()) throw new Error("Incomplete generation");
+        assertTutorOutput(text.trim());
         onStage("generation_complete");
         answerComplete = true;
         send("token", { text: text.trim() });

@@ -1,5 +1,5 @@
-import { StudentSafetyError } from "@/lib/studentModeration";
-import { containsDirectIdentifier, hasExplicitDistress, DISTRESS_NOTICE, PRIVACY_NOTICE, UPLOAD_LABEL } from "@/lib/studentSafety";
+import { StudentSafetyError, assertTutorOutput } from "@/lib/studentModeration";
+import { containsDirectIdentifier, hasExplicitDistress, DISTRESS_NOTICE, PRIVACY_NOTICE, UPLOAD_LABEL, tutorRequestNotice } from "@/lib/studentSafety";
 import { preflightRequest, admitVerifiedAccount } from "@/lib/requestAdmission";
 import { paidAiAllowed } from "@/lib/deploymentIsolation";
 import { prepareAnonymousUsage, trialIdentity, type TrialIdentity } from "@/lib/anonymousUsage";
@@ -308,6 +308,8 @@ export async function POST(request: Request) {
     if (containsDirectIdentifier(targetPrompt, body.conversationHistory, body.learningProfile)) {
       return NextResponse.json({ message: PRIVACY_NOTICE }, { status: 400, headers: { "Cache-Control": "no-store" } });
     }
+    const policyNotice = tutorRequestNotice(targetPrompt);
+    if (policyNotice) return NextResponse.json({ message: policyNotice }, { status: 422, headers: { "Cache-Control": "no-store" } });
     const cropRegion = sanitizeCropRegion(body.cropRegion);
     // Same runtime role validation as demo-help: injected system entries
     // must never reach the model.
@@ -457,6 +459,7 @@ ${exactCheck ? "Extract the original problem only. Do not solve or evaluate answ
       analysis.message = buildAnswerEvaluationMessage(analysis.answerEvaluation, { includeExplanation: true });
     }
 
+    assertTutorOutput(analysis);
     await usageScope.finish();
     if (user) {
       try {

@@ -54,3 +54,6 @@ Account APIs must authenticate through getUser and the user-bound live-session R
 
 ## Phase 2F — student pilot launch
 Candidate deliberately denies hosted paid AI until server-enforced age eligibility and reviewed launch controls are implemented. Approved product audience: 13+ direct-to-consumer; not authorization to launch. See [teen-safe launch governance](../docs/phase-2f-ai-safety-launch-governance.md). No live moderation, paid AI, real student data, anonymous launch or uploads until applicable approval gates are met.
+
+## Phase 2F.1 — tutor response governance
+[StepWise teen tutor policy](../docs/phase-2f1-tutor-response-governance.md) is enforced at the metered boundary and final response, with synthetic regression checks. Keep hosted generation closed until age eligibility, adversarial/live safety evaluation, approved safety operations and launch conditions are satisfied.
