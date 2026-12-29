@@ -12,3 +12,7 @@ The U.S. pilot remains closed. No verified students, Auth accounts, operators, a
 
 ## Release gate
 No production merge or public signup. Actual approved verification procedure, operator credential/MFA setup, real identity-proof issuance and validation, Auth provisioning and cleanup saga, renewed consent/withdrawal channel, approved retention schedule, U.S. state-specific legal/privacy review, and real provider safety and privacy assessment remain prerequisites. Verify managed Auth hook and native signup restrictions before any activation. No real students or secrets in CI.
+
+## Staging verification — 2026-12-29
+
+Registered as `20261229180347_stepwise_2f4d_closed_provisioning`; hosted SQL matches candidate. Verified all six enrollment tables have RLS, no permissive policies and no grants to anon, authenticated, service_role or supabase_auth_admin. Owner-only routines use security invoker and empty search_path. Null signup returns 403; unknown operator, eligibility, prepare, finalize and withdrawal return false. Zero hosted users, sessions, methods, operators, reviews, invites, claims, intents, eligibility; both paid flags false. Security advisor: 21 informational RLS-without-policy findings; no warnings/errors. Synthetic CI independent encrypted restoration passed. Actual staging backup refresh and separate live provider review remain required before pilot.
