@@ -26,4 +26,5 @@ cmp "$tmp/source.schema" "$tmp/restored.schema"
 cmp "$tmp/source.data" "$tmp/restored.data"
 PGPORT=5433 psql -X -v ON_ERROR_STOP=1 -d stepwise_provision_restore -f supabase/tests/closed_provisioning_regression.sql
 PGPORT=5433 psql -X -v ON_ERROR_STOP=1 -d stepwise_provision_restore -f supabase/tests/enrollment_lifecycle_regression.sql
+PGPORT=5433 psql -X -v ON_ERROR_STOP=1 -d stepwise_provision_restore -f supabase/tests/auth_operation_regression.sql
 echo 'PASS: encrypted latest-schema backup independently restored; schema, data, ACL and provisioning regression match'

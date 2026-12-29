@@ -115,6 +115,7 @@ jobs:
             PGDATABASE="$db" bash supabase/tests/closed_provisioning_concurrency.sh
             psql -X -v ON_ERROR_STOP=1 -d "$db" -f supabase/migrations/20261229210000_stepwise_2f4e_enrollment_lifecycle.sql
             psql -X -v ON_ERROR_STOP=1 -d "$db" -f supabase/tests/enrollment_lifecycle_regression.sql
+            psql -X -v ON_ERROR_STOP=1 -d "$db" -f supabase/tests/auth_operation_regression.sql
             psql -X -v ON_ERROR_STOP=1 -d "$db" -f supabase/tests/closed_enrollment_regression.sql
             pg_dump --schema-only --no-owner --schema=public --schema=stepwise_private --schema=stepwise_usage --schema=stepwise_auth --schema=stepwise_enrollment --schema=auth "$db" | sed '/^\\restrict /d; /^\\unrestrict /d' > "$db.sql"
           done
