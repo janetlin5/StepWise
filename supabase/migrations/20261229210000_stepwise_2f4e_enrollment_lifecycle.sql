@@ -161,7 +161,7 @@ returns jsonb language sql volatile security invoker set search_path='' as $$
 $$;
 
 revoke all on function stepwise_enrollment.prepare_provisioning(uuid,uuid,uuid,uuid,bytea,bytea,timestamptz),
-stepwise_enrollment.finalize_provisioning(uuid,uuid,uuid,uuid,bytea,bytea),
+stepwise_enrollment.finalize_provisioning(uuid,uuid,uuid,bytea,bytea),
 stepwise_enrollment.prepare_renewal(uuid,uuid,uuid,uuid,uuid,bytea,bytea,timestamptz),
 stepwise_enrollment.finalize_renewal(uuid,uuid,uuid,uuid,bytea,bytea),
 stepwise_enrollment.withdraw_current_consent(),stepwise_enrollment.purge_expired_unlinked_review(uuid),stepwise_enrollment.purge_expired_batch(integer),stepwise_enrollment.enrollment_health()
@@ -183,9 +183,9 @@ create table stepwise_enrollment.auth_operation (
  canceled_at timestamptz,
  delivery_ref uuid unique,
  delivered_at timestamptz,
- check((delivery_ref is null and delivered_at is null) or (delivery_ref is not null and observed_at is not null and isfinite(delivered_at) and delivered_at>=observed_at and delivered_at<expires_at)),
+ check((delivery_ref is null and delivered_at is null) or (delivery_ref is not null and observed_at is not null and delivered_at is not null and isfinite(delivered_at) and delivered_at>=observed_at and delivered_at<expires_at)),
  check(isfinite(reserved_at) and isfinite(expires_at) and expires_at>reserved_at and expires_at<=reserved_at+interval '15 minutes'),
- check((target_account_id is null and observed_at is null) or (target_account_id is not null and isfinite(observed_at) and observed_at>=reserved_at and observed_at<expires_at)),
+ check((target_account_id is null and observed_at is null) or (target_account_id is not null and observed_at is not null and isfinite(observed_at) and observed_at>=reserved_at and observed_at<expires_at)),
  check(canceled_at is null or (isfinite(canceled_at) and canceled_at>=reserved_at))
 );
 alter table stepwise_enrollment.auth_operation enable row level security;
