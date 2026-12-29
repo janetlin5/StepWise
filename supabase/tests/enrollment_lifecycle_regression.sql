@@ -4,7 +4,7 @@ declare o uuid:=gen_random_uuid(); os uuid:=gen_random_uuid(); u uuid:=gen_rando
  old uuid:=gen_random_uuid(); fresh uuid:=gen_random_uuid(); subject uuid:=gen_random_uuid(); k uuid:=gen_random_uuid(); k2 uuid:=gen_random_uuid();
  old_age uuid:=gen_random_uuid(); purge_id uuid:=gen_random_uuid(); hold_id uuid:=gen_random_uuid();
  t timestamptz:=now(); past timestamptz:=now()-interval '2 days'; h bytea:=decode(repeat('ab',32),'hex'); p bytea:=decode(repeat('cd',32),'hex');
- a bytea:=decode(repeat('ef',32),'hex'); b bytea:=decode(repeat('12',32),'hex'); role_name text; fn record;
+ a bytea:=decode(repeat('ef',32),'hex'); b bytea:=decode(repeat('12',32),'hex'); role_name text; fn record; removed integer;
 begin
  if current_database() not in ('stepwise_eligibility','stepwise_eligibility_replay','stepwise_provision_restore') then raise exception 'disposable only';end if;
  foreach role_name in array array['anon','authenticated','service_role','supabase_auth_admin'] loop
@@ -46,7 +46,10 @@ begin
  if stepwise_enrollment.purge_expired_unlinked_review(purge_id) or stepwise_enrollment.purge_expired_batch(100)<>0 then raise exception 'unapproved deletion';end if;
  update stepwise_enrollment.retention_control set enabled=true,approval_ref=gen_random_uuid();
  if stepwise_enrollment.purge_expired_batch(0)<>0 or stepwise_enrollment.purge_expired_batch(101)<>0 then raise exception 'batch limit bypass';end if;
- if stepwise_enrollment.purge_expired_batch(1)<>1 or not exists(select from stepwise_enrollment.reviewed_evidence where review_id=hold_id) or exists(select from stepwise_enrollment.reviewed_evidence where review_id=purge_id) then raise exception 'purge or hold failed';end if;
+ removed:=stepwise_enrollment.purge_expired_batch(1);
+ if removed<>1 then raise exception 'purge expected 1 actual %',removed;end if;
+ if not exists(select from stepwise_enrollment.reviewed_evidence where review_id=hold_id) then raise exception 'held evidence deleted';end if;
+ if exists(select from stepwise_enrollment.reviewed_evidence where review_id=purge_id) then raise exception 'purge candidate retained';end if;
  if stepwise_enrollment.purge_expired_unlinked_review(old) or stepwise_enrollment.purge_expired_unlinked_review(fresh) or stepwise_enrollment.purge_expired_batch(100)<>0 then raise exception 'linked review removed';end if;
  if stepwise_enrollment.enrollment_health()->>'retention_enabled'<>'true' or stepwise_enrollment.enrollment_health()->>'paid_dispatch'<>'false' then raise exception 'health mismatch';end if;
 end $$;

@@ -34,10 +34,12 @@ begin
  if not stepwise_enrollment.record_invitation_delivery(r,k,receipt) or not stepwise_enrollment.record_invitation_delivery(r,k,receipt) or stepwise_enrollment.record_invitation_delivery(r,k,gen_random_uuid()) then raise exception 'delivery idempotency';end if;
  perform set_config('request.jwt.claim.sub',u::text,true);
  perform set_config('request.jwt.claims',jsonb_build_object('sub',u,'session_id',us,'aal','aal1')::text,true);
- if not stepwise_enrollment.finalize_observed_account(r,s,k,h,p) or not stepwise_auth.tutor_eligibility_current(u) then raise exception 'observed finalization failed';end if;
+ if not stepwise_enrollment.finalize_observed_account(r,s,k,h,p) then raise exception 'observed finalization failed';end if;
+ if not stepwise_auth.tutor_eligibility_current(u) then raise exception 'observed eligibility missing';end if;
  perform set_config('request.jwt.claim.sub',o::text,true);
  perform set_config('request.jwt.claims',jsonb_build_object('sub',o,'session_id',os,'aal','aal2')::text,true);
- if not stepwise_enrollment.cancel_auth_operation(r,k) or not stepwise_enrollment.cancel_auth_operation(r,k) or stepwise_auth.tutor_eligibility_current(u) then raise exception 'compensation failed';end if;
+ if not stepwise_enrollment.cancel_auth_operation(r,k) or not stepwise_enrollment.cancel_auth_operation(r,k) then raise exception 'compensation failed';end if;
+ if stepwise_auth.tutor_eligibility_current(u) then raise exception 'compensation left eligibility';end if;
  if not exists(select from auth.users where id=u) or stepwise_enrollment.auth_operation_health()->>'canceled_observed'<>'1' then raise exception 'ambiguous account removed or not reported';end if;
 end $$;
 rollback;
