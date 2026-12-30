@@ -1,5 +1,6 @@
 export type TutorStreamMeta = {
   sessionId?: string;
+  activeWorksheetProblem?: string;
   anonymousUsage?: { used: number; limit: number };
 };
 

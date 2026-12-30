@@ -35,6 +35,7 @@ type TutoringStateInput = {
   studentMessage: string;
   learningProfile?: Partial<LearningProfile>;
   tutoringSignals?: TutoringSignals;
+  verifiedCompletion?: boolean;
 };
 
 export function detectMistakePatterns(text: string) {
@@ -77,6 +78,7 @@ export function deriveTutoringState({
   studentMessage,
   learningProfile,
   tutoringSignals = {},
+  verifiedCompletion = false,
 }: TutoringStateInput): TutoringState {
   const lowerMessage = studentMessage.toLowerCase();
   const hintRequests = tutoringSignals.hintRequests ?? 0;
@@ -91,21 +93,9 @@ export function deriveTutoringState({
       lowerMessage
     );
 
-  const showsCompletion =
-    tutoringSignals.completionSignal ||
-    /solved|finished|done|got it|answer is|final answer|therefore/.test(
-      lowerMessage
-    );
-  const showsFullAttempt =
-    tutoringSignals.answerCheckSignal ||
-    tutoringSignals.fullAttemptSignal ||
-    /^(x|y|[a-z])\s*=|answer is|final answer|therefore|i got|i think|is this right|does this work|=/.test(
-      lowerMessage
-    );
+  const showsFullAttempt = mode === "check_work" && Boolean(tutoringSignals.fullAttemptSignal);
 
-  if (showsCompletion) {
-    return "COMPLETION";
-  }
+  if (verifiedCompletion) return "COMPLETION";
 
   if (
     showsFullAttempt &&

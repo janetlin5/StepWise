@@ -7,7 +7,8 @@ import { authorizeSession } from "@/lib/sessionOwnership";
 import { ApiInputError, readJsonObject, requireTextWithinLimit, validateLearningProfile, sanitizeTutoringSignals } from "@/lib/apiSecurity";
 import { evaluateEquationAnswer } from "@/lib/equationGrading";
 import { evaluateCoordinateAnswer, isCoordinateCheck } from "@/lib/coordinateGrading";
-import { hasAnswerCheckIntent, hasProposedNumericAnswer } from "@/lib/answerCheckIntent";
+import { hasProposedNumericAnswer } from "@/lib/answerCheckIntent";
+import { inferTutorTurnMode, isTutorExplanationRequest, isTutorConfusion } from "@/lib/tutorTurnIntent";
 import { createTutorStream } from "@/lib/tutorStreamServer";
 import OpenAI from "openai";
 import { NextResponse } from "next/server";
@@ -235,10 +236,7 @@ function getAdaptiveGuidance({
   hintEscalationLevel: number;
 }) {
   const lowerMessage = studentMessage.toLowerCase();
-  const answerCheckIntent =
-    mode === "check_work" ||
-    tutoringSignals.answerCheckSignal ||
-    hasAnswerCheckIntent(studentMessage);
+  const answerCheckIntent = mode === "check_work";
   const soundsStuck =
     tutoringSignals.activeConfusionSignal ||
     /i don't know|idk|stuck|confused|lost|not sure|don't get|no idea|help/i.test(
@@ -246,16 +244,7 @@ function getAdaptiveGuidance({
     ) ||
     (tutoringSignals.hintRequests ?? 0) >= 2 ||
     learningProfile.confidenceLevel === "building";
-  const seemsClose =
-    answerCheckIntent ||
-    tutoringSignals.completionSignal ||
-    tutoringSignals.fullAttemptSignal ||
-    tutoringSignals.confidentAttemptSignal ||
-    /i got|so .*?=|therefore|is this right|does this work|final answer|answer is|=/.test(lowerMessage);
-  const prematurePracticeRequest =
-    tutoringSignals.requestedPracticeSignal &&
-    !tutoringSignals.completionSignal &&
-    mode !== "generate_practice";
+  const seemsClose = answerCheckIntent;
   const seemsAdvanced =
     !soundsStuck &&
     !seemsClose &&
@@ -292,13 +281,8 @@ function getAdaptiveGuidance({
     ].join("\n");
   }
 
-  if (prematurePracticeRequest) {
-    return [
-      stateInstruction,
-      pacingInstruction,
-      "Adaptive mode: active solving focus. The student is asking to move ahead before finishing. Do not recommend new topics or generate another problem. Briefly say you can do that after this checkpoint, then guide the current next step.",
-      memoryInstruction,
-    ].join("\n");
+  if (mode === "next_step" || mode === "hint" || isTutorExplanationRequest(studentMessage)) {
+    return [pacingInstruction, modeInstructions[mode], "Stay on the active problem. Address the student's current request, rather than checking a previous attempt or creating new practice.", memoryInstruction].join("\n");
   }
 
   if (answerCheckIntent) {
@@ -316,15 +300,6 @@ function getAdaptiveGuidance({
       pacingInstruction,
       hintEscalationInstruction,
       "Adaptive mode: student may be stuck. Be reassuring and simple. Use a tiny hint, reduce cognitive load, avoid long paragraphs, and ask one easier next-step question.",
-      memoryInstruction,
-    ].join("\n");
-  }
-
-  if (seemsClose) {
-    return [
-      stateInstruction,
-      pacingInstruction,
-      "Adaptive mode: evaluate attempt first. The student may be giving a full answer, shortcut, or partial solution. Check it before guiding. If correct, confirm briefly and offer next options. If partially correct, name the good part and isolate the first issue. If incorrect, identify the likely misconception and guide only that weak step.",
       memoryInstruction,
     ].join("\n");
   }
@@ -519,25 +494,42 @@ export async function POST(request: Request) {
       }
     }
 
-    const referencedWorksheetProblem = findReferencedWorksheetProblem({
+    const worksheetReference = findReferencedWorksheetProblem({
       message: studentMessage,
       worksheetContext,
-      currentProblem: currentProblemField || problemField || "",
+      currentProblem: currentProblemField || problemField || worksheetContext?.currentProblem || "",
     });
+    const referencedWorksheetProblem = worksheetReference.problem;
+    if (worksheetReference.unresolved && requestedMode !== "generate_practice" &&
+        inferTutorTurnMode(studentMessage, true) !== "generate_practice") {
+      return NextResponse.json({
+        message: "I couldn’t identify that worksheet question confidently. Please select the question or paste its exact text.",
+        sessionId: activeSessionId,
+      });
+    }
     const routedIntent = routeTutorIntent({
       requestedMode,
       studentMessage,
-      tutoringSignals,
       worksheetContext,
       referencedWorksheetProblem,
       hasProblemContext: Boolean(
-        currentProblemField ||
-          problemField ||
-          worksheetContext?.currentProblem?.trim() ||
-          worksheetContext?.problems?.length
+        worksheetContext?.problems?.length ||
+        ((currentProblemField || problemField) &&
+          ((currentProblemField || problemField) !== studentMessage ||
+            conversationHistory.some(message => message.role === "assistant")))
       ),
     });
     const mode = routedIntent.effectiveMode;
+    // Only the current turn determines semantic signals; client history cannot
+    // promote a request to grading/practice or claim successful completion.
+    Object.assign(tutoringSignals, {
+      activeConfusionSignal: isTutorConfusion(studentMessage),
+      completionSignal: false,
+      answerCheckSignal: mode === "check_work",
+      fullAttemptSignal: mode === "check_work" && hasSubmittedAnswerSignal(studentMessage),
+      confidentAttemptSignal: false,
+      requestedPracticeSignal: mode === "generate_practice",
+    });
     const eventType: UsageEventType = mode === "generate_practice" ? "practice_generation" : "ai_message";
     usageScope = await prepareAtomicUsage({request,accessToken,userId:user.id,eventType,payload:body,
       models:[process.env.OPENAI_MODEL ?? "gpt-4.1-mini"],maxCalls:3,maxOutputTokens:700});
@@ -549,6 +541,11 @@ export async function POST(request: Request) {
       worksheetContext?.currentProblem?.trim() ||
       worksheetContext?.problems?.[0]?.extractedText?.trim() ||
       "No problem provided yet.";
+    if (referencedWorksheetProblem && worksheetContext && mode !== "generate_practice") {
+      worksheetContext = { ...worksheetContext, currentProblem: problem };
+    }
+    const activeWorksheetProblem = referencedWorksheetProblem && mode !== "generate_practice"
+      ? problem : undefined;
     const worksheetContextSummary = formatWorksheetContext(
       worksheetContext,
       referencedWorksheetProblem,
@@ -613,7 +610,7 @@ export async function POST(request: Request) {
     });
     const answerCheckIntent =
       routedIntent.mode === "answer_check";
-    const submittedAnswerSignal = hasSubmittedAnswerSignal(studentMessage);
+    const submittedAnswerSignal = mode === "check_work" && hasSubmittedAnswerSignal(studentMessage);
     const hintEscalationLevel = deriveHintEscalationLevel(tutoringSignals);
     const mistakePatterns = detectMistakePatterns(
       `${problem}\n${studentMessage}`
@@ -851,6 +848,7 @@ export async function POST(request: Request) {
       const answerResponseBody = {
         message,
         answerEvaluation: answerEvaluation ? { verdict: answerEvaluation.verdict, completedProblem: evaluatedCompletion } : undefined,
+        activeWorksheetProblem,
         sessionId: activeSessionId,
       };
       const answerResponse = NextResponse.json(answerResponseBody);
@@ -927,6 +925,7 @@ ${studentMessage}
         meta: {
           requestId,
           sessionId: activeSessionId,
+          activeWorksheetProblem,
         },
         onStage: mark,
       });
@@ -1041,59 +1040,32 @@ function toPlainObject(value: unknown) {
 function routeTutorIntent({
   requestedMode,
   studentMessage,
-  tutoringSignals,
   worksheetContext,
   referencedWorksheetProblem,
   hasProblemContext,
 }: {
   requestedMode: DemoHelpMode;
   studentMessage: string;
-  tutoringSignals: TutoringSignals;
   worksheetContext: WorksheetContext | null;
   referencedWorksheetProblem: WorksheetProblem | null;
   hasProblemContext: boolean;
 }): RoutedTutorIntent {
-  if (
-    requestedMode === "generate_practice" ||
-    /^structured app action:\s*practice_this\b/i.test(studentMessage)
-  ) {
-    return {
-      mode: "practice",
-      effectiveMode: "generate_practice",
-      reason: "Structured practice CTA requested targeted practice generation.",
-    };
-  }
+  const mode = requestedMode === "general"
+    ? inferTutorTurnMode(studentMessage, hasProblemContext)
+    : requestedMode;
 
-  if (
-    requestedMode === "check_work" ||
-    tutoringSignals.answerCheckSignal ||
-    hasAnswerCheckIntent(studentMessage, hasProblemContext) ||
-    hasVerificationEquationSignal(studentMessage)
-  ) {
-    return {
-      mode: "answer_check",
-      effectiveMode: "check_work",
-      reason: "Student asked to verify an answer or submitted a solution for checking.",
-    };
-  }
-
-  if (/\b(?:another|similar|practice|harder|easier|new problem|give me one|try another)\b/i.test(
-    studentMessage
-  )) {
-    return {
-      mode: "practice",
-      effectiveMode: "generate_practice",
-      reason: "Student asked for another problem or practice.",
-    };
-  }
-
-  if (asksForAnswerExplanation(studentMessage)) {
-    return {
-      mode: "review",
-      effectiveMode: "general",
-      reason: "Student asked for reasoning or explanation.",
-    };
-  }
+  if (mode === "generate_practice") return {
+    mode: "practice", effectiveMode: mode, reason: "Explicit new exercise request.",
+  };
+  if (mode === "check_work") return {
+    mode: "answer_check", effectiveMode: mode, reason: "Explicit verification or bounded answer submission.",
+  };
+  if (mode === "hint" || mode === "next_step") return {
+    mode: "tutoring", effectiveMode: mode, reason: "Current-turn guidance request.",
+  };
+  if (isTutorExplanationRequest(studentMessage)) return {
+    mode: "review", effectiveMode: "general", reason: "Current-turn explanation request.",
+  };
 
   if (
     referencedWorksheetProblem ||
@@ -1104,7 +1076,7 @@ function routeTutorIntent({
   ) {
     return {
       mode: "screenshot_reference",
-      effectiveMode: requestedMode === "hint" ? "hint" : "general",
+      effectiveMode: "general",
       reason: "Student referenced the active uploaded worksheet.",
     };
   }
@@ -1119,17 +1091,9 @@ function routeTutorIntent({
 
   return {
     mode: "tutoring",
-    effectiveMode: requestedMode,
+    effectiveMode: mode,
     reason: "Default guided tutoring flow.",
   };
-}
-
-function hasVerificationEquationSignal(text: string) {
-  return (
-    /(?:\bis\b|\bcheck\b|\bverify\b|\bright\??\b|\bcorrect\??\b)/i.test(text) &&
-    /#\s*\d+[a-z]?|\b(?:problem|question|number)\s*\d+[a-z]?/i.test(text) &&
-    /=|\\\(|\\\[|\^|[xy]\s*[+\-]|\([^)]+\)\s*\^/i.test(text)
-  );
 }
 
 function normalizeWorksheetContext(value: unknown): WorksheetContext | null {
@@ -1226,73 +1190,32 @@ function findReferencedWorksheetProblem({
   message: string;
   worksheetContext: WorksheetContext | null;
   currentProblem: string;
-}) {
+}): { problem: WorksheetProblem | null; unresolved: boolean } {
   const problems = worksheetContext?.problems ?? [];
-  if (!problems.length) return null;
+  if (!problems.length) return { problem: null, unresolved: false };
 
-  const numberMatch =
-    message.match(/#\s*(\d+[a-z]?)/i) ||
-    message.match(/\b(?:problem|number|question)\s*(\d+[a-z]?)\b/i);
-  const requestedNumber = numberMatch?.[1]?.toLowerCase();
+  const requestedNumber = (message.match(/#\s*(\d+[a-z]?)/i) ||
+    message.match(/\b(?:problem|number|question)\s*(\d+[a-z]?)\b/i))?.[1]?.toLowerCase();
 
   if (requestedNumber) {
-    return (
-      problems.find((problem) =>
-        [problem.label, problem.id, problem.extractedText]
-          .filter(Boolean)
-          .some((value) =>
-            new RegExp(`(?:^|[^0-9a-z])#?${escapeRegExp(requestedNumber)}(?:[^0-9a-z]|$)`, "i").test(
-              value
-            )
-          )
-      ) ??
-      findProblemByInferredWorksheetNumber(problems, requestedNumber)
-    );
+    // Match a unique explicit label, never a number inside an equation or an
+    // inferred index from OCR. Ambiguity must not grade a different question.
+    const matches = problems.filter(problem => {
+      const label = problem.label?.trim().match(/^(?:(?:problem|question|number)\s*)?#?\s*(\d+[a-z]?)\s*[.):]?$/i);
+      return label?.[1]?.toLowerCase() === requestedNumber;
+    });
+    return { problem: matches.length === 1 ? matches[0] : null, unresolved: matches.length !== 1 };
   }
 
-  if (/\bnext (?:one|problem|question)\b|\bwhat about the next\b/i.test(message)) {
-    const currentIndex = currentProblem
-      ? problems.findIndex(
-          (problem) =>
-            normalizeForTopicGuard(problem.extractedText) ===
-              normalizeForTopicGuard(currentProblem) ||
-            normalizeForTopicGuard(currentProblem).includes(
-              normalizeForTopicGuard(problem.extractedText).slice(0, 80)
-            )
-        )
-      : -1;
-
-    return problems[Math.min(currentIndex + 1, problems.length - 1)] ?? null;
+  if (/^(?:(?:please|can we|let['’]s|what about)\s+)?(?:go to |move to |do |try )?(?:the )?next (?:one|problem|question)(?: please)?[.!?]?$/i.test(message.trim())) {
+    const active = normalizeForTopicGuard(currentProblem);
+    const matches = problems.map((problem,index) => ({problem,index}))
+      .filter(({problem}) => normalizeForTopicGuard(problem.extractedText) === active);
+    const next = matches.length === 1 ? problems[matches[0].index + 1] : undefined;
+    return { problem: next ?? null, unresolved: !next };
   }
 
-  return null;
-}
-
-function findProblemByInferredWorksheetNumber(
-  problems: WorksheetProblem[],
-  requestedNumber: string
-) {
-  const requestedNumeric = Number.parseInt(requestedNumber, 10);
-  if (!Number.isFinite(requestedNumeric)) return null;
-
-  const firstKnownIndex = problems.findIndex((problem) =>
-    Boolean(getProblemNumber(problem))
-  );
-  const firstKnownNumber =
-    firstKnownIndex >= 0 ? getProblemNumber(problems[firstKnownIndex]) : null;
-
-  if (!firstKnownNumber) return null;
-
-  const inferredIndex = firstKnownIndex + requestedNumeric - firstKnownNumber;
-  return problems[inferredIndex] ?? null;
-}
-
-function getProblemNumber(problem: WorksheetProblem) {
-  const match = [problem.label, problem.id, problem.extractedText]
-    .join(" ")
-    .match(/(?:^|[^0-9])#?(\d+)[a-z]?(?:[^0-9]|$)/i);
-
-  return match ? Number.parseInt(match[1], 10) : null;
+  return { problem: null, unresolved: false };
 }
 
 function formatWorksheetContext(
@@ -1343,10 +1266,6 @@ function formatWorksheetContext(
   ]
     .filter(Boolean)
     .join("\n");
-}
-
-function escapeRegExp(text: string) {
-  return text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 }
 
 async function evaluateStudentAnswer({
@@ -1556,6 +1475,8 @@ function hasSubmittedAnswerSignal(text: string) {
   return (
     isCoordinateCheck(trimmedText) ||
     hasProposedNumericAnswer(trimmedText) ||
+    /^[+−-]?\s*\d+(?:\.\d+)?(?:\s*\/\s*[+−-]?\d+)?[.!?]?$/.test(trimmedText) ||
+    /\b(?:check|verify|grade)\s+(?:(?:my|the|this)\s+)?(?:answer|work|solution|equation|sentence|grammar|calculation)\s*:\s*\S/i.test(trimmedText) ||
     /(?:^|\s)(?:x|y|[a-z])\s*=/.test(trimmedText) ||
     /=/.test(trimmedText) ||
     /answer is|final answer|therefore|i got|my answer is|would this be/i.test(

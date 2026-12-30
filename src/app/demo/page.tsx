@@ -5,7 +5,7 @@ import { containsDirectIdentifier, hasExplicitDistress, DISTRESS_NOTICE, PRIVACY
 import { accountWorkspaceUser, accountWorkspaceAuthorization } from "@/lib/accountWorkspace";
 import { clearAnonymousTranscript } from "@/lib/anonymousTranscript";
 import { getHomeworkReadingRegions, getHomeworkImageSize } from "@/lib/homeworkImage";
-import { hasAnswerCheckIntent, hasProposedNumericAnswer } from "@/lib/answerCheckIntent";
+import { inferTutorTurnMode, isTutorConfusion } from "@/lib/tutorTurnIntent";
 import Link from "next/link";
 import { readTutorStream, TutorStreamError } from "@/lib/tutorStreamClient";
 import ReactMarkdown from "react-markdown";
@@ -70,6 +70,7 @@ type HomeworkAnalysisResponse = {
 
 type TutorHelpResponse = {
   safetyNotice?: boolean;
+  activeWorksheetProblem?: string;
   currentProblem?: string;
   answerEvaluation?: { verdict: "correct" | "partially_correct" | "incorrect" | "ambiguous"; completedProblem: boolean };
   message?: string;
@@ -496,22 +497,6 @@ function detectFocus(text: string) {
     subject: "Waiting for a problem",
     skills: focusAreas,
   };
-}
-
-function hasFullAttemptSignal(text: string) {
-  const trimmedText = text.trim();
-
-  if (!trimmedText) return false;
-
-  return (
-    hasProposedNumericAnswer(trimmedText) ||
-    /(?:^|\s)(?:x|y|[a-z])\s*=/.test(trimmedText) ||
-    /=/.test(trimmedText) ||
-    /answer is|final answer|therefore|i got|is this right|does this work/i.test(
-      trimmedText
-    ) ||
-    trimmedText.split(/\s+/).length >= 12
-  );
 }
 
 function getLearningRecommendation({
@@ -1122,21 +1107,12 @@ function AccountTutor({ expectedUserId }: { expectedUserId: string }) {
         learningProfile,
       })
     : null;
-  const latestUserMessageLower = latestUserMessage.toLowerCase();
-  const activeConfusionSignal =
-    /i don't know|idk|stuck|confused|lost|not sure|help me|get started/.test(
-      latestUserMessageLower
-    );
-  const completionSignal =
-    /solved|finished|done|got it|answer is|i got|final answer|therefore/.test(
-      latestUserMessageLower
-    ) || /(?:so|therefore)\s+[a-z]\s*=/.test(latestUserMessageLower);
-  const fullAttemptSignal = hasFullAttemptSignal(latestUserMessage);
-  const answerCheckSignal = hasAnswerCheckIntent(latestUserMessage);
-  const confidentAttemptSignal =
-    /i got|i think|final answer|answer is|is this right|does this work/.test(
-      latestUserMessageLower
-    );
+  const activeConfusionSignal = isTutorConfusion(latestUserMessage);
+  const completionSignal = verifiedProblemComplete;
+  const latestTurnMode = inferTutorTurnMode(latestUserMessage, Boolean(currentProblem.trim() || problem.trim()));
+  const fullAttemptSignal = latestTurnMode === "check_work";
+  const answerCheckSignal = fullAttemptSignal;
+  const confidentAttemptSignal = fullAttemptSignal && !activeConfusionSignal;
   const currentTutoringSignals = {
     hintRequests,
     attemptCount,
@@ -1148,13 +1124,11 @@ function AccountTutor({ expectedUserId }: { expectedUserId: string }) {
     fullAttemptSignal,
     answerCheckSignal,
     confidentAttemptSignal,
-    requestedPracticeSignal:
-      /practice|another|similar|harder|easier|review|next problem/.test(
-        latestUserMessageLower
-      ),
+    requestedPracticeSignal: latestTurnMode === "generate_practice",
   };
   const activeTutoringState = deriveTutoringState({
     mode: lastTutorMode ?? "general",
+    verifiedCompletion: verifiedProblemComplete,
     studentMessage: latestUserMessage || attempt || problem,
     learningProfile,
     tutoringSignals: currentTutoringSignals,
@@ -1688,7 +1662,7 @@ function AccountTutor({ expectedUserId }: { expectedUserId: string }) {
     assistantMessage?: string,
     outcome?: TutorHelpResponse
   ) {
-    const eventFocus = detectFocus(outcome?.currentProblem || uploadedContext || currentProblem || problem || studentMessage);
+    const eventFocus = detectFocus(outcome?.currentProblem || outcome?.activeWorksheetProblem || uploadedContext || currentProblem || problem || studentMessage);
     const eventMistakes = detectMistakePatterns(
       `${currentProblem}\n${problem}\n${studentMessage}\n${uploadedContext ?? ""}\n${
         assistantMessage ?? ""
@@ -1698,7 +1672,7 @@ function AccountTutor({ expectedUserId }: { expectedUserId: string }) {
     setLearningProfile((currentProfile) =>
       updateLearningProfile(currentProfile, {
         subject: eventFocus.subject,
-        skills: outcome?.currentProblem ? eventFocus.skills : learningRecommendation?.skills ?? eventFocus.skills,
+        skills: (outcome?.currentProblem || outcome?.activeWorksheetProblem) ? eventFocus.skills : learningRecommendation?.skills ?? eventFocus.skills,
         recommendation: shouldShowRecommendation ? learningRecommendation?.title : undefined,
         mode,
         studentMessage,
@@ -1706,6 +1680,7 @@ function AccountTutor({ expectedUserId }: { expectedUserId: string }) {
         assistantMessage,
         problemText:
           outcome?.currentProblem ||
+          outcome?.activeWorksheetProblem ||
           currentProblem.trim() ||
           problem.trim() ||
           uploadedContext?.trim() ||
@@ -2312,96 +2287,8 @@ function AccountTutor({ expectedUserId }: { expectedUserId: string }) {
     }
   }
 
-  function resolveWorksheetProblemReference(
-    studentMessage: string,
-    worksheetContext: WorksheetContext | null,
-    activeProblem: string
-  ) {
-    const problems = worksheetContext?.problems ?? [];
-    if (!problems.length) return null;
-
-    const numberMatch =
-      studentMessage.match(/#\s*(\d+[a-z]?)/i) ||
-      studentMessage.match(/\b(?:problem|number|question)\s*(\d+[a-z]?)\b/i);
-    const requestedNumber = numberMatch?.[1]?.toLowerCase();
-
-    if (requestedNumber) {
-      return (
-        problems.find((detectedProblem) =>
-          [
-            detectedProblem.label,
-            detectedProblem.id,
-            detectedProblem.extractedText,
-          ].some((value) =>
-            new RegExp(
-              `(?:^|[^0-9a-z])#?${escapeRegExp(requestedNumber)}(?:[^0-9a-z]|$)`,
-              "i"
-            ).test(value)
-          )
-        ) ??
-        findProblemByInferredWorksheetNumber(problems, requestedNumber)
-      );
-    }
-
-    if (
-      /\bnext (?:one|problem|question)\b|\bwhat about the next\b/i.test(
-        studentMessage
-      )
-    ) {
-      const currentIndex = activeProblem
-        ? problems.findIndex(
-            (detectedProblem) =>
-              normalizeText(detectedProblemText(detectedProblem)) ===
-                normalizeText(activeProblem) ||
-              normalizeText(activeProblem).includes(
-                normalizeText(detectedProblemText(detectedProblem)).slice(0, 80)
-              )
-          )
-        : -1;
-
-      return problems[Math.min(currentIndex + 1, problems.length - 1)] ?? null;
-    }
-
-    return null;
-  }
-
-  function detectedProblemText(problem: DetectedHomeworkProblem) {
-    return problem.extractedText;
-  }
-
-  function findProblemByInferredWorksheetNumber(
-    problems: DetectedHomeworkProblem[],
-    requestedNumber: string
-  ) {
-    const requestedNumeric = Number.parseInt(requestedNumber, 10);
-    if (!Number.isFinite(requestedNumeric)) return null;
-
-    const firstKnownIndex = problems.findIndex((problem) =>
-      Boolean(getProblemNumber(problem))
-    );
-    const firstKnownNumber =
-      firstKnownIndex >= 0 ? getProblemNumber(problems[firstKnownIndex]) : null;
-
-    if (!firstKnownNumber) return null;
-
-    const inferredIndex = firstKnownIndex + requestedNumeric - firstKnownNumber;
-    return problems[inferredIndex] ?? null;
-  }
-
-  function getProblemNumber(problem: DetectedHomeworkProblem) {
-    const match = [problem.label, problem.id, problem.extractedText]
-      .join(" ")
-      .match(/(?:^|[^0-9])#?(\d+)[a-z]?(?:[^0-9]|$)/i);
-
-    return match ? Number.parseInt(match[1], 10) : null;
-  }
-
   function normalizeText(text: string) {
     return text.toLowerCase().replace(/\s+/g, " ").trim();
-  }
-
-  function escapeRegExp(text: string) {
-    return text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
   }
 
   function getCheckpointKey(
@@ -2423,33 +2310,19 @@ function AccountTutor({ expectedUserId }: { expectedUserId: string }) {
   ): Promise<boolean> {
     if (tutorRequestLock.current || isThinking || isTutorRequestPending || !canUseDemo()) return false;
 
-    const referencedWorksheetProblem = resolveWorksheetProblemReference(
-      studentMessage,
-      activeWorksheetContext,
-      currentProblem.trim() || problem.trim()
-    );
     const effectiveCurrentProblem =
-      referencedWorksheetProblem?.extractedText ||
       currentProblem.trim() ||
       problem.trim() ||
       activeWorksheetContext?.currentProblem?.trim() ||
       activeWorksheetContext?.problems?.[0]?.extractedText?.trim() ||
       studentMessage.trim();
 
-    if (
-      referencedWorksheetProblem?.extractedText &&
-      referencedWorksheetProblem.extractedText !== currentProblem.trim()
-    ) {
-      setCurrentProblem(referencedWorksheetProblem.extractedText);
-      setProblem(referencedWorksheetProblem.extractedText);
-      setActiveWorksheetContext((currentContext) =>
-        currentContext
-          ? {
-              ...currentContext,
-              currentProblem: referencedWorksheetProblem.extractedText,
-            }
-          : currentContext
-      );
+    function applyWorksheetPin(next: string | undefined) {
+      if (!next || next === effectiveCurrentProblem) return;
+      setVerifiedProblemComplete(false);
+      setCurrentProblem(next);
+      setProblem(next);
+      setActiveWorksheetContext(context => context ? { ...context, currentProblem: next } : context);
     }
 
     tutorRequestLock.current = true;
@@ -2478,34 +2351,14 @@ function AccountTutor({ expectedUserId }: { expectedUserId: string }) {
             sessionId,
             worksheetContext: activeWorksheetContext,
             ...options,
-              tutoringSignals: {
+            tutoringSignals: {
               ...currentTutoringSignals,
-              activeConfusionSignal:
-                currentTutoringSignals.activeConfusionSignal ||
-                /i don't know|idk|stuck|confused|lost|not sure|don't get|no idea|help/i.test(
-                  studentMessage
-                ),
-              completionSignal:
-                currentTutoringSignals.completionSignal ||
-                /solved|finished|done|got it|answer is|i got|final answer|therefore/i.test(
-                  studentMessage
-                ) || /(?:so|therefore)\s+[a-z]\s*=/i.test(studentMessage),
-              fullAttemptSignal:
-                currentTutoringSignals.fullAttemptSignal ||
-                hasFullAttemptSignal(studentMessage),
-              answerCheckSignal:
-                currentTutoringSignals.answerCheckSignal ||
-                hasAnswerCheckIntent(studentMessage),
-              confidentAttemptSignal:
-                currentTutoringSignals.confidentAttemptSignal ||
-                /i got|i think|final answer|answer is|is this right|does this work/i.test(
-                  studentMessage
-                ),
-              requestedPracticeSignal:
-                currentTutoringSignals.requestedPracticeSignal ||
-                /practice|another|similar|harder|easier|review|next problem/i.test(
-                  studentMessage
-                ),
+              activeConfusionSignal: isTutorConfusion(studentMessage),
+              completionSignal: false,
+              fullAttemptSignal: mode === "check_work",
+              answerCheckSignal: mode === "check_work",
+              confidentAttemptSignal: false,
+              requestedPracticeSignal: mode === "generate_practice",
             },
             conversationHistory: [
               ...messages,
@@ -2534,8 +2387,10 @@ function AccountTutor({ expectedUserId }: { expectedUserId: string }) {
             setMessages((current) => current.map((message) => message.id === id ? { ...message, content } : message));
           }
         };
+        let worksheetPin: string | undefined;
         await readTutorStream(response, {
           onMeta: (meta) => {
+            worksheetPin = meta.activeWorksheetProblem;
             if (meta.sessionId) setSessionId(meta.sessionId);
             syncInteractionUsage(meta);
           },
@@ -2547,7 +2402,8 @@ function AccountTutor({ expectedUserId }: { expectedUserId: string }) {
             updateStreamedMessage(text);
             setStreamingMessageId(null);
             setIsSavingTutorResponse(isLoggedIn);
-            rememberLearningEvent(mode, studentMessage, undefined, text);
+            applyWorksheetPin(worksheetPin);
+            rememberLearningEvent(mode, studentMessage, undefined, text, { activeWorksheetProblem: worksheetPin });
             setLastTutorMode(mode);
           },
         });
@@ -2583,6 +2439,7 @@ function AccountTutor({ expectedUserId }: { expectedUserId: string }) {
         setSessionId(data.sessionId);
       }
 
+      applyWorksheetPin(data.activeWorksheetProblem);
       if (data.currentProblem) {
         setVerifiedProblemComplete(false);
         setCurrentProblem(data.currentProblem);
@@ -2929,16 +2786,8 @@ function AccountTutor({ expectedUserId }: { expectedUserId: string }) {
     }
 
     addMessage("user", trimmedAttempt);
-    const shouldCheckAnswer =
-      hasAnswerCheckIntent(trimmedAttempt) ||
-      ((Boolean(currentProblem.trim()) || Boolean(problem.trim())) &&
-        hasFullAttemptSignal(trimmedAttempt));
-
-
-    void requestTutorHelp(
-      shouldCheckAnswer ? "check_work" : "general",
-      trimmedAttempt
-    );
+    const mode = inferTutorTurnMode(trimmedAttempt, Boolean(currentProblem.trim() || problem.trim()));
+    void requestTutorHelp(mode, trimmedAttempt);
     setAttempt("");
   }
 

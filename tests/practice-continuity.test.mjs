@@ -16,7 +16,7 @@ function harness(model, options = {}) {
     const js = ts.transpileModule(fs.readFileSync(path, 'utf8'), { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 } }).outputText;
     new Function('exports', 'require', js)(exports, id => {
       if (id === 'server-only') return {};
-      if (id === 'openai') return { default: class { moderations = { create: async ()=>{options.moderationCalls?.push("moderate");return ({results:[{flagged:false,categories:Object.fromEntries(["harassment","harassment/threatening","hate","hate/threatening","illicit","illicit/violent","self-harm","self-harm/instructions","self-harm/intent","sexual","sexual/minors","violence","violence/graphic"].map(key=>[key,false]))}]})} }; chat = { completions: { create: async input => ({...await model(input),model:input.model,usage:{prompt_tokens:20,completion_tokens:10}}) } }; } };
+      if (id === 'openai') return { default: class { moderations = { create: async ()=>{options.moderationCalls?.push("moderate");return ({results:[{flagged:false,categories:Object.fromEntries(["harassment","harassment/threatening","hate","hate/threatening","illicit","illicit/violent","self-harm","self-harm/instructions","self-harm/intent","sexual","sexual/minors","violence","violence/graphic"].map(key=>[key,false]))}]})} }; chat = { completions: { create: async input => input.stream ? await model(input) : ({...await model(input),model:input.model,usage:{prompt_tokens:20,completion_tokens:10}}) } }; } };
       if (id === '@/lib/atomicUsage') {
         const actual=load('src/lib/atomicUsage.ts');
         return {...actual,prepareAtomicUsage: async ({models,maxCalls,maxOutputTokens})=>actual.beginUsageScope({maxCalls,maxOutputTokens,policy:{version:'mock',approvalHash:"\\xabababababababababababababababababababababababababababababababab",models:Object.fromEntries(models.map(name=>[name,{maxInputTokens:10000,inputMicrousdPerMillion:1000000,cachedInputMicrousdPerMillion:1000000,outputMicrousdPerMillion:1000000,responseModels:[name]}]))},rpc:async({p_action})=>{options.actions?.push(p_action);return ({client_request_id:'11111111-1111-4111-8111-111111111111',decision:({reserve:options.reserveDecision??'reserved',dispatch:'authorized',record:'recorded',complete:'completed',release:'released',uncertain:'uncertain'})[p_action]})}})};
@@ -238,4 +238,148 @@ test('explicit linear grader refuses ambiguous, non-linear, mixed-variable and u
     ['Solve 2x=1.','y=1/2'],
     ['Solve 2x=1.','x=1/2 and y=2'],
   ]) assert.equal(gradeExplicitLinearSolve(problem,answer),null,problem+' / '+answer);
+});
+
+test('current-turn routing distinguishes explanation, practice, hints and real answer submissions', () => {
+  const cache = new Map();
+  function load(path) {
+    if (cache.has(path)) return cache.get(path);
+    const exports = {}; cache.set(path, exports);
+    const js = ts.transpileModule(fs.readFileSync(path, 'utf8'), {compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}}).outputText;
+    new Function('exports','require',js)(exports,id=>load(pathUtil.join(pathUtil.dirname(path),id+'.ts')));
+    return exports;
+  }
+  const {inferTutorTurnMode} = load('src/lib/tutorTurnIntent.ts');
+  for (const [message, context, expected] of [
+    ['Explain similar triangles.',true,'general'],
+    ["Do this practice problem",true,"general"],
+    ["Do problem 2",true,"general"],
+    ["Give me question 3",true,"general"],
+    ["Try the question",true,"general"],
+    ["I don't understand this practice problem.",true,'general'],
+    ['Why is 3x=12 equivalent?',true,'general'],
+    ['Explain how to check my answer.',true,'general'],
+    ['I got confused after the last step.',true,'general'],
+    ['I have many questions about the way this equation works and want to understand it.',true,'general'],
+    ['Do not generate another question.',true,'general'],
+    ['Can you give me another problem?',true,'generate_practice'],
+    ['Generate similar algebra practice.',true,'generate_practice'],
+    ['Try another.',true,'generate_practice'],
+    ['Harder problem please.',true,'generate_practice'],
+    ['Give me a hint.',true,'hint'],
+    ["What's the next step?",true,'next_step'],
+    ['next problem',true,'general'],
+    ['Check my sentence.',true,'check_work'],
+    ['x=4',true,'check_work'],
+    ['3x=12',true,'check_work'],
+    ['x=2+2',true,'check_work'],
+    ['(2, 3)',true,'check_work'],
+    ['4',true,'check_work'],
+    ['Is the answer 4?',true,'check_work'],
+    ['3x=12',false,'general'],
+    ['x=4 because I think this is the way',true,'general'],
+  ]) assert.equal(inferTutorTurnMode(message,context),expected,message);
+});
+
+test('stale and forged semantic signals cannot change current intent, claim completion or replace a problem', async () => {
+  const calls=[], memoryEvents=[], actions=[];
+  const route=harness(async input=>{
+    calls.push(input);
+    assert.equal(input.stream,true);
+    return (async function*(){
+      yield {choices:[{delta:{content:'Consider the corresponding angles first.'},finish_reason:'stop'}]};
+      yield {choices:[],model:input.model,usage:{prompt_tokens:20,completion_tokens:10}};
+    })();
+  },{memoryEvents,actions});
+  const currentProblem='Solve 3x + 5 = 17.';
+  for (const [message, mode, expected] of [
+    ['Why is this equation equivalent?', 'general','general'],
+    ['Explain similar triangles.', 'general','general'],
+    ['I do not understand this practice problem.', 'general','general'],
+    ['My final answer is x=99', 'hint','hint'],
+    ['My final answer is x=99', 'next_step','next_step'],
+  ]) {
+    const r=await route.POST(request({currentProblem,message,mode,tutoringSignals:{answerCheckSignal:true,requestedPracticeSignal:true,completionSignal:true,fullAttemptSignal:true,confidentAttemptSignal:true}}));
+    assert.equal(r.status,200,message);
+    assert.match(r.headers.get('content-type'),/text\/event-stream/);
+    const body=await r.text();
+    assert.match(body,/event: done/,body);
+    assert.match(calls.at(-1).messages.at(-1).content,new RegExp('Effective generation mode: '+expected));
+    assert.doesNotMatch(calls.at(-1).messages.at(-1).content,/Tutoring state: COMPLETION/);
+    assert.equal(memoryEvents.at(-1).problem,currentProblem);
+    assert.notEqual(memoryEvents.at(-1).tutoringState,'COMPLETION');
+  }
+  assert.equal(calls.length,5);
+  assert.equal(actions.filter(x=>x==='dispatch').length,5);
+});
+
+test('free-text math answer is evaluated locally, and an explicit practice request alone generates a new pin', async () => {
+  let calls=0;
+  const route=harness(async()=>{calls++;return response({currentProblem:'Solve 5x=20.',firstStepQuestion:'What should you divide by?'})});
+  const currentProblem='Solve 3x + 5 = 17.';
+  const graded=await (await route.POST(request({currentProblem,message:'x=4',mode:'general'}))).json();
+  assert.deepEqual(graded.answerEvaluation,{verdict:'correct',completedProblem:true});
+  assert.equal(calls,0);
+  const practice=await (await route.POST(request({currentProblem,message:'Can you give me another problem?',mode:'general'}))).json();
+  assert.equal(practice.currentProblem,'Solve 5x=20.');
+  assert.equal(calls,1);
+});
+
+test('worksheet navigation advances once and keeps the same worksheet, with unique labels rather than equation digits', async () => {
+  let calls=0; const memoryEvents=[], actions=[];
+  const row={tutor_thread:{},metadata:{}};
+  const db={from(){const q={select(){return q},eq(){return q},maybeSingle:async()=>({data:row,error:null}),insert:async()=>({error:null}),update(v){Object.assign(row,v);return q},then(resolve){resolve({error:null})}};return q;}};
+  const route=harness(async input=>{
+    calls++;
+    return (async function*(){
+      yield {choices:[{delta:{content:'Start by isolating the variable.'},finish_reason:'stop'}]};
+      yield {choices:[],model:input.model,usage:{prompt_tokens:20,completion_tokens:10}};
+    })();
+  },{db,memoryEvents,actions});
+  const problems=[
+    {id:'one',label:'Problem 1',extractedText:'Solve 2x=6.'},
+    {id:'two',label:'Problem 2',extractedText:'Solve 3y=9.'},
+    {id:'three',label:'Problem 3',extractedText:'Solve 7x=21.'},
+  ];
+  let currentProblem=problems[0].extractedText;
+  let worksheetContext={currentProblem,problems};
+  async function navigate(message,expected){
+    const result=await route.POST(request({currentProblem,message,mode:'general',worksheetContext}));
+    assert.equal(result.status,200);
+    const stream=await result.text();
+    assert.match(stream,/event: done/,stream);
+    const meta=JSON.parse(stream.match(/event: meta\ndata: (.+)/)[1]);
+    assert.equal(meta.activeWorksheetProblem,expected);
+    assert.equal(row.current_problem,expected);
+    assert.equal(row.tutor_thread.worksheetContext.currentProblem,expected);
+    assert.equal(memoryEvents.at(-1).problem,expected);
+    currentProblem=expected;
+    worksheetContext={...worksheetContext,currentProblem};
+  }
+  await navigate('Next problem',problems[1].extractedText);
+  await navigate('Next problem',problems[2].extractedText);
+  // At the end and for a missing label, do not grade another question, spend, or change the pin.
+  for (const message of ['Next problem','Check my answer for problem 7: x=3']) {
+    const answer=await (await route.POST(request({currentProblem,message,worksheetContext}))).json();
+    assert.match(answer.message,/couldn’t identify/);
+    assert.equal(answer.activeWorksheetProblem,undefined);
+    assert.equal(row.current_problem,problems[2].extractedText);
+  }
+  await navigate('Do problem 2',problems[1].extractedText);
+  assert.equal(calls,3);
+  assert.equal(actions.filter(x=>x==='dispatch').length,3);
+});
+
+test('short numeric or explicitly submitted sentence is not mistaken for a missing attempt', async () => {
+  let calls=0;
+  const route=harness(async()=>{calls++;return response({verdict:'correct',explanation:'Your answer matches the problem.',correctPieces:[],incorrectPieces:[],confidence:1,nextAction:''})});
+  for (const [currentProblem,message] of [
+    ['Calculate 2+2.','4'],
+    ['English grammar: Write a sentence using the present tense.','Check my sentence: I like math.'],
+  ]) {
+    const result=await route.POST(request({currentProblem,message,mode:'general'}));
+    assert.equal(result.status,200);
+    assert.equal((await result.json()).answerEvaluation?.verdict,'correct');
+  }
+  assert.equal(calls,2);
 });
