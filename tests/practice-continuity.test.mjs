@@ -383,3 +383,28 @@ test('short numeric or explicitly submitted sentence is not mistaken for a missi
   }
   assert.equal(calls,2);
 });
+
+test('observed linear error is turn-scoped; no paid calls or recurring misconception writes', async () => {
+  const actions=[], moderationCalls=[], memoryEvents=[], messages=[];
+  let calls=0;
+  const db={from(table){
+    const q={select(){return q},eq(){return q},maybeSingle:async()=>({data:null,error:null}),
+      insert:async rows=>{if(table==='conversation_messages') messages.push(...rows);return {error:null}},
+      update(){return q},then(resolve){resolve({error:null})}};
+    return q;
+  }};
+  const route=harness(async()=>{calls++;throw Error('unexpected paid call')},{actions,moderationCalls,memoryEvents,db});
+  for(const [message,code,verdict] of [['3x=22','constant_same_direction','incorrect'],['x=99',undefined,'incorrect'],['x=4',undefined,'correct']]){
+    actions.length=0;
+    const r=await route.POST(request({currentProblem:'Solve 3x+5=17.',message,mode:'check_work',observedError:'coefficient_multiplied'}));
+    assert.equal(r.status,200);
+    const body=await r.json();
+    assert.deepEqual(body.answerEvaluation,{verdict,completedProblem:verdict==='correct'});
+    assert.deepEqual(actions,['reserve','release']);
+    assert.deepEqual(memoryEvents.at(-1).mistakePatterns,[]);
+    assert.equal(messages.at(-1).metadata.answerEvaluation.observedError,code);
+    if(code) assert.match(body.message,/same direction/);
+  }
+  assert.equal(calls,0);
+  assert.deepEqual(moderationCalls,[]);
+});

@@ -23,7 +23,6 @@ import {
 import type { LearningProfile, ProblemSource } from "@/lib/learningProfile";
 import {
   deriveTutoringState,
-  detectMistakePatterns,
 } from "@/lib/tutoringState";
 import { supabase } from "@/lib/supabaseClient";
 
@@ -1663,12 +1662,7 @@ function AccountTutor({ expectedUserId }: { expectedUserId: string }) {
     outcome?: TutorHelpResponse
   ) {
     const eventFocus = detectFocus(outcome?.currentProblem || outcome?.activeWorksheetProblem || uploadedContext || currentProblem || problem || studentMessage);
-    const eventMistakes = detectMistakePatterns(
-      `${currentProblem}\n${problem}\n${studentMessage}\n${uploadedContext ?? ""}\n${
-        assistantMessage ?? ""
-      }`
-    );
-
+    // A topic mention or a single submitted mistake is not evidence of a recurring misconception.
     setLearningProfile((currentProfile) =>
       updateLearningProfile(currentProfile, {
         subject: eventFocus.subject,
@@ -1696,7 +1690,7 @@ function AccountTutor({ expectedUserId }: { expectedUserId: string }) {
         hintRequests,
         answerVerdict: outcome?.answerEvaluation?.verdict,
         completedProblem: outcome?.answerEvaluation?.completedProblem === true,
-        mistakePatterns: eventMistakes,
+        mistakePatterns: [],
         tutoringState: outcome?.answerEvaluation?.completedProblem ? "COMPLETION" : outcome?.answerEvaluation?.verdict === "incorrect" ? "STRUGGLING" : "GUIDED",
       })
     );

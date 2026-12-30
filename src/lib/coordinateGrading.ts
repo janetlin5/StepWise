@@ -1,5 +1,13 @@
 import type OpenAI from "openai";
 
+// A signature describes the submitted equation, not a diagnosis of the learner.
+export type LinearErrorPattern =
+  | "constant_same_direction"
+  | "constant_removed_one_side"
+  | "coefficient_not_removed"
+  | "constant_not_removed"
+  | "coefficient_multiplied";
+
 export type CoordinateEvaluation = {
   verdict: "correct" | "partially_correct" | "incorrect" | "ambiguous";
   explanation: string;
@@ -9,6 +17,7 @@ export type CoordinateEvaluation = {
   nextAction: string;
   /** Present only when the grader can distinguish a solved problem from an equivalent step. */
   completedProblem?: boolean;
+  observedError?: LinearErrorPattern;
   expectedAnswer?: { answerType: "point"; coordinates: string[] };
 };
 

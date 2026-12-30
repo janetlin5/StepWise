@@ -1,6 +1,6 @@
 import { normalizeAnswerExpression } from "./answerExpression";
 import type OpenAI from "openai";
-import type { CoordinateEvaluation } from "./coordinateGrading";
+import type { CoordinateEvaluation, LinearErrorPattern } from "./coordinateGrading";
 
 type Q = [bigint, bigint];
 type Poly = Map<string, Q>;
@@ -145,6 +145,68 @@ export function equationTarget(text: string) {
   return `Find the requested equation or an equivalent reformulation of the original equation.${number ? ` Use problem #${number}.` : ''}`;
 }
 
+type LinearFeedback = Pick<CoordinateEvaluation, "explanation" | "correctPieces" | "incorrectPieces" | "nextAction" | "observedError">;
+
+const qEqual = (a: Q, b: Q) => a[0] * b[1] === b[0] * a[1];
+const signedCoefficient = (value: string) => value === "" || value === "+" ? BigInt(1) : value === "-" ? BigInt(-1) : BigInt(value);
+
+/** Only suggest a cause when the wrong result matches one supported signature.
+ * Two matching signatures or unsupported notation => use a neutral next-step
+ * question. No claims about the learner's thoughts, no final answer in a hint. */
+function linearFeedback(original: string, candidate: string, submitted: Poly, axis: string, variable: string, isolated: boolean): LinearFeedback {
+  const task = original.replace(/\s+/g, "").match(/^([+-]?\d{0,6})([xy])(?:([+-]\d{1,6}))?=([+-]?\d{1,6})$/);
+  const generic: LinearFeedback = {
+    explanation: "Your equation has a different solution from the original.",
+    correctPieces: [], incorrectPieces: ["Equation equivalence"],
+    nextAction: "Check that you perform the same operation on both sides.",
+  };
+  if (!task) return generic;
+  const a = signedCoefficient(task[1]), b = BigInt(task[3] ?? "0"), c = BigInt(task[4]);
+  if (!a) return generic;
+  const undoConstant = b > 0 ? `What is ${c} − ${b} when you subtract ${b} on both sides?` :
+    b < 0 ? `What is ${c} + ${-b} when you add ${-b} on both sides?` : "";
+  const coefficientHint = `Which operation undoes multiplying ${variable} by ${a}?`;
+  const step = candidate.replace(/\s+/g, "").match(/^([+-]?\d{0,6})([xy])=([+-]?\d{1,6})$/);
+  const isIntermediate = !isolated && step && step[2] === variable && signedCoefficient(step[1]) === a;
+  if (isIntermediate && b !== BigInt(0)) {
+    const rhs = BigInt(step[3]);
+    const common: LinearFeedback = {
+      explanation: "You kept the variable term, but the number on the other side needs another look.",
+      correctPieces: ["Variable term"], incorrectPieces: ["Arithmetic on the right-hand side"],
+      nextAction: undoConstant,
+    };
+    if (rhs === c + b) return {...common, observedError: "constant_same_direction",
+      explanation: "That result matches applying the constant in the same direction, rather than undoing it."};
+    if (rhs === c) return {...common, observedError: "constant_removed_one_side",
+      explanation: "The constant is gone on the left, but the right-hand side stayed the same."};
+    return common;
+  }
+  if (!isolated) return generic;
+  const coefficient = submitted.get(axis)!;
+  const value = mul(neg(submitted.get("0,0") ?? zero), q(coefficient[1], coefficient[0]));
+  const afterConstant = c - b;
+  const matches: Array<{ code: LinearErrorPattern; feedback: string; hint: string }> = [];
+  if (a !== BigInt(1) && qEqual(value, q(afterConstant))) matches.push({
+    code: "coefficient_not_removed", feedback: b === BigInt(0) ? "That value matches the original right-hand side, before undoing the coefficient." : "That value matches the result after moving the constant, but before undoing the coefficient.",
+    hint: coefficientHint,
+  });
+  if (b !== BigInt(0) && qEqual(value, q(c, a))) matches.push({
+    code: "constant_not_removed", feedback: "That value matches dividing the original right-hand side by the coefficient without first accounting for the constant.",
+    hint: undoConstant,
+  });
+  if (a !== BigInt(1) && a !== BigInt(-1) && qEqual(value, q(afterConstant * a))) matches.push({
+    code: "coefficient_multiplied", feedback: b === BigInt(0) ? "That value matches multiplying the right-hand side by the coefficient, rather than undoing the multiplication." : "That value matches multiplying by the coefficient after moving the constant, rather than undoing the multiplication.",
+    hint: coefficientHint,
+  });
+  if (matches.length === 1) return {
+    ...generic, observedError: matches[0].code, explanation: matches[0].feedback,
+    nextAction: matches[0].hint,
+  };
+  // No unique supported signature: ask for an intermediate step instead of
+  // guessing the cause. For a two-step problem, begin with the constant.
+  return {...generic, nextAction: undoConstant || coefficientHint};
+}
+
 /** Exact offline grading for an explicitly stated, single-variable linear solve.
  * Never infer which task the student meant from prose, a worksheet or history.
  * Unsupported forms retain the existing metered solver path. */
@@ -176,16 +238,8 @@ export function gradeExplicitLinearSolve(problem: string, studentMessage: string
         correctPieces: [isolated ? 'Solution' : 'Equivalent step'], incorrectPieces: [],
         nextAction: isolated ? '' : `Try isolating ${variable} on its own.` };
     }
-    const linear = original.replace(/\s+/g, '').match(/^(-?\d*)([xy])([+-]\d+)=(-?\d+)$/);
-    const step = normalized.replace(/\s+/g, '').match(/^(-?\d*)([xy])=(-?\d+)$/);
-    const arithmeticHint = linear && step && linear[1] === step[1] && linear[2] === step[2];
-    const constant = arithmeticHint ? Number(linear[3]) : 0;
-    const rightValue = arithmeticHint ? Number(linear[4]) : 0;
-    const safeHint = arithmeticHint && Number.isSafeInteger(constant) && Number.isSafeInteger(rightValue);
     return { verdict: 'incorrect', confidence: 1, completedProblem: false,
-      explanation: safeHint ? 'You kept the variable term, but the number on the other side needs another look.' : 'Your equation has a different solution from the original.',
-      correctPieces: safeHint ? ['Variable term'] : [], incorrectPieces: [safeHint ? 'Arithmetic on the right-hand side' : 'Equation equivalence'],
-      nextAction: safeHint ? `What is ${rightValue} ${constant >= 0 ? '−' : '+'} ${Math.abs(constant)} when you ${constant >= 0 ? 'subtract' : 'add'} ${Math.abs(constant)} on both sides?` : `Check that you perform the same operation on both sides.` };
+      ...linearFeedback(original, normalized, submitted, axis, variable, isolated) };
   } catch { return null; }
 }
 

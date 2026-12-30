@@ -42,3 +42,18 @@ test('browser has no direct profile write or persistent local profile copy',()=>
   assert.doesNotMatch(page,/\b(?:saveLearningProfile|loadLearningProfile)\(/);
   assert.match(page,/stillCurrent\(\) && data\?\.profile/);
 });
+
+test('topic words in problem, student or tutor text do not establish a learning misconception',()=>{
+  const base=profile.createDefaultLearningProfile();
+  for(const outcome of [{answerVerdict:'correct',completedProblem:true},{answerVerdict:'incorrect',incorrectAttempts:1}]){
+    const result=profile.updateLearningProfile(base,{
+      ...outcome,mode:'check_work',skills:['Algebra'],
+      problemText:'Use the formula and set up the equation with a negative coefficient.',
+      studentMessage:'Which formula? I am not sure.',
+      assistantMessage:'Consider the sign, horizontal variable and why the equation works.',
+    });
+    for(const name of ['formulaConfusions','setupMistakes','conceptualMisunderstandings','recurringMistakes']){
+      assert.deepEqual(result[name],[],name);
+    }
+  }
+});

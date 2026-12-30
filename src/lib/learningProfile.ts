@@ -170,12 +170,8 @@ export function updateLearningProfile(
     .filter(Boolean)
     .join("\n");
   const conceptSignals = detectConceptSignals(currentText);
-  const formulaSignals = detectFormulaConfusions(currentText);
-  const setupSignals = detectSetupMistakes(currentText, update.mistakePatterns ?? []);
-  const conceptualSignals = detectConceptualMisunderstandings(
-    currentText,
-    update.mistakePatterns ?? []
-  );
+  // Topic vocabulary is exposure, not evidence of a misconception. Preserve
+  // historical labels; do not infer new ones from prompts or tutor text.
   const nextStrongSkills =
     completedProblem || (!repeatedHelpSignals && verifiedCorrect)
       ? uniqueLimited([...skills.slice(0, 2), ...profile.strongSkills], 5)
@@ -221,8 +217,6 @@ export function updateLearningProfile(
     repeatedHelpSignals || completedProblem
       ? uniqueLimited(
           [
-            ...setupSignals,
-            ...formulaSignals,
             ...skills.slice(0, repeatedHelpSignals ? 3 : 1),
             ...profile.spacedReviewQueue,
           ],
@@ -234,10 +228,7 @@ export function updateLearningProfile(
     : profile.practiceTemplates;
   const nextLastReflection = getReflection({
     completedProblem,
-    repeatedHelpSignals,
     skills,
-    formulaSignals,
-    setupSignals,
     profile,
   });
 
@@ -252,8 +243,6 @@ export function updateLearningProfile(
     conceptsNeedingReinforcement: repeatedHelpSignals
       ? uniqueLimited(
           [
-            ...setupSignals,
-            ...formulaSignals,
             ...skills.slice(0, 2),
             ...profile.conceptsNeedingReinforcement,
           ],
@@ -265,15 +254,6 @@ export function updateLearningProfile(
       : profile.recurringMistakes,
     problemHistory: nextProblemHistory,
     skillMastery: nextSkillMastery,
-    formulaConfusions: uniqueLimited(
-      [...formulaSignals, ...profile.formulaConfusions],
-      6
-    ),
-    setupMistakes: uniqueLimited([...setupSignals, ...profile.setupMistakes], 6),
-    conceptualMisunderstandings: uniqueLimited(
-      [...conceptualSignals, ...profile.conceptualMisunderstandings],
-      6
-    ),
     independenceLevel: nextIndependenceLevel,
     recentRecommendations: update.recommendation
       ? uniqueLimited([update.recommendation, ...profile.recentRecommendations], 4)
@@ -495,86 +475,18 @@ function detectConceptSignals(text: string) {
   return concepts;
 }
 
-function detectFormulaConfusions(text: string) {
-  const lowerText = text.toLowerCase();
-  const signals: string[] = [];
-
-  if (/forgot|don't remember|do not remember|what formula|which formula|formula do i use/.test(lowerText)) {
-    signals.push("Formula recognition");
-  }
-
-  if (/(x-h)\^?2|(y-k)\^?2|horizontal|vertical|which variable/.test(lowerText)) {
-    signals.push("Choosing the squared variable");
-  }
-
-  return signals;
-}
-
-function detectSetupMistakes(text: string, mistakePatterns: string[]) {
-  const lowerText = text.toLowerCase();
-  const signals: string[] = [];
-
-  if (/setup|set up|model|translate|equation/.test(lowerText)) {
-    signals.push("Problem setup");
-  }
-
-  if (mistakePatterns.includes("problem setup")) {
-    signals.push("Problem setup");
-  }
-
-  if (/sign|negative|minus/.test(lowerText)) {
-    signals.push("Sign handling");
-  }
-
-  return signals;
-}
-
-function detectConceptualMisunderstandings(text: string, mistakePatterns: string[]) {
-  const lowerText = text.toLowerCase();
-  const signals: string[] = [];
-
-  if (/why|don't get|confused|stuck|lost|not sure/.test(lowerText)) {
-    signals.push("Conceptual clarity");
-  }
-
-  if (mistakePatterns.includes("combining like terms")) {
-    signals.push("Like-term reasoning");
-  }
-
-  if (mistakePatterns.includes("proof logic")) {
-    signals.push("Proof logic");
-  }
-
-  return signals;
-}
-
 function getReflection({
   completedProblem,
-  repeatedHelpSignals,
   skills,
-  formulaSignals,
-  setupSignals,
   profile,
 }: {
   completedProblem: boolean;
-  repeatedHelpSignals: boolean;
   skills: string[];
-  formulaSignals: string[];
-  setupSignals: string[];
   profile: LearningProfile;
 }) {
   if (completedProblem && skills[0]) {
     return `${skills[0]} is becoming more steady.`;
   }
-
-  if (repeatedHelpSignals && formulaSignals[0]) {
-    return `${formulaSignals[0]} may need a slower setup step.`;
-  }
-
-  if (repeatedHelpSignals && setupSignals[0]) {
-    return `${setupSignals[0]} is worth practicing in smaller steps.`;
-  }
-
   return profile.lastReflection;
 }
 

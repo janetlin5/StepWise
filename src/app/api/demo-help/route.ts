@@ -6,6 +6,7 @@ import { AtomicUsageError, prepareAtomicUsage, type AtomicUsageScope } from "@/l
 import { authorizeSession } from "@/lib/sessionOwnership";
 import { ApiInputError, readJsonObject, requireTextWithinLimit, validateLearningProfile, sanitizeTutoringSignals } from "@/lib/apiSecurity";
 import { evaluateEquationAnswer } from "@/lib/equationGrading";
+import type { LinearErrorPattern } from "@/lib/coordinateGrading";
 import { evaluateCoordinateAnswer, isCoordinateCheck } from "@/lib/coordinateGrading";
 import { hasProposedNumericAnswer } from "@/lib/answerCheckIntent";
 import { inferTutorTurnMode, isTutorExplanationRequest, isTutorConfusion } from "@/lib/tutorTurnIntent";
@@ -32,7 +33,7 @@ import {
 import {
   deriveHintEscalationLevel,
   deriveTutoringState,
-  detectMistakePatterns,
+  detectTopicCues,
   getHintEscalationInstructions,
   getPacingGuidance,
   getTutoringStateInstructions,
@@ -114,6 +115,7 @@ type AnswerEvaluation = {
   confidence: number;
   nextAction: string;
   completedProblem?: boolean;
+  observedError?: LinearErrorPattern;
 };
 
 type WorksheetProblem = {
@@ -142,7 +144,7 @@ const modeInstructions: Record<DemoHelpMode, string> = {
   hint:
     "Give one small hint only. Do not solve the whole problem. Make the next move feel doable, then ask the student to try it.",
   check_work:
-    "Answer-checking mode. First evaluate the student's submitted answer or work. If correct, clearly confirm and briefly explain why. If partially correct, name what is right and isolate the first issue. If incorrect, identify the likely misconception and only then guide the weak step.",
+    "Answer-checking mode. First evaluate the student's submitted answer or work. If correct, clearly confirm and briefly explain why. If partially correct, name what is right and isolate the first issue. If incorrect, describe the observed error if the submitted work supports it, otherwise ask for an intermediate step.",
   next_step:
     "Explain only the next step. Keep it short, avoid a full worked solution, and ask the student to try that step before continuing.",
   generate_practice:
@@ -190,7 +192,7 @@ Momentum:
 - If stuck or confused: slow down, simplify, give a tiny first step, ask one easier question. If they say "I don't get this", ask which part is unclear before explaining.
 - If close: don't restart \u2014 point at the likely issue or next operation only.
 - If confident or advanced: be concise, reduce scaffolding, invite independent reasoning.
-- If repeatedly struggling: name the misconception gently and use a smaller subproblem. Don't repeat the same explanation.
+- If repeatedly struggling: describe any demonstrated error gently or use a smaller diagnostic subproblem. Don't repeat the same explanation.
 - Incremental reveal: at most one new step per response. Don't give the full solution unless the student completed the reasoning or explicitly asks (after repeated direct requests, give more direct help with reasoning explained).
 - Natural micro-feedback when deserved ("Nice setup", "Good catch"). No exaggerated praise, grades, or analytics language. Vary your openings.
 
@@ -198,7 +200,7 @@ Answer checking (student-led):
 - "Is this right?", "I got...", completed equations, or submitted work mean: evaluate their attempt FIRST, before any guided tutoring. Don't restart the problem from the beginning.
 - Correct: confirm briefly, one short why, then stop \u2014 optionally offer review or another problem. Never follow a correct answer with a guided question.
 - Partially correct: name what's right, isolate the first weak step, guide only that step.
-- Incorrect: don't just say "wrong" \u2014 name the likely misconception gently and support that exact step.
+- Incorrect: don't just say "wrong" \u2014 describe the observed error gently when supported, or ask for an intermediate step.
 - If they ask to check but included no answer or work, ask them to paste it.
 - The student can lead; don't make the flow rigid.
 
@@ -289,7 +291,7 @@ function getAdaptiveGuidance({
     return [
       stateInstruction,
       pacingInstruction,
-      "Adaptive mode: answer checking first. Evaluate the submitted answer before tutoring. If no answer is included, ask for the answer/current work. If correct, say so immediately, give one brief why, and stop with an optional offer to review or try another. Do not ask a guided question after a correct answer. If partially correct, name what is right and isolate the first issue. If incorrect, name the likely misconception and guide only that weak step. Do not restart from the beginning unless the submitted work shows the setup is missing or wrong.",
+      "Adaptive mode: answer checking first. Evaluate the submitted answer before tutoring. If no answer is included, ask for the answer/current work. If correct, say so immediately, give one brief why, and stop with an optional offer to review or try another. Do not ask a guided question after a correct answer. If partially correct, name what is right and isolate the first issue. If incorrect, describe the observed error when supported and guide only that step; otherwise ask for an intermediate step. Do not restart from the beginning unless the submitted work shows the setup is missing or wrong.",
       memoryInstruction,
     ].join("\n");
   }
@@ -612,7 +614,7 @@ export async function POST(request: Request) {
       routedIntent.mode === "answer_check";
     const submittedAnswerSignal = mode === "check_work" && hasSubmittedAnswerSignal(studentMessage);
     const hintEscalationLevel = deriveHintEscalationLevel(tutoringSignals);
-    const mistakePatterns = detectMistakePatterns(
+    const topicCues = detectTopicCues(
       `${problem}\n${studentMessage}`
     );
     const learningMemorySummary = summarizeLearningMemory(learningProfile);
@@ -661,7 +663,8 @@ export async function POST(request: Request) {
         topic: learningProfile.currentSubject,
         skills: learningProfile.recentConcepts?.slice(0, 5),
         tutoringState: evaluatedCompletion ? "COMPLETION" : "GUIDED",
-        mistakePatterns,
+        // Keywords and single-turn error signatures are not recurring misconceptions.
+        mistakePatterns: [],
         conversationHistory,
       }) : Promise.resolve()).catch((error: unknown) => {
         saved = false;
@@ -877,8 +880,10 @@ Hint escalation: ${getHintEscalationInstructions(hintEscalationLevel)}
 Practice topic: ${practiceTopic}
 Practice difficulty: ${practiceDifficulty}
 Practice style/type: ${practiceType}
-Mistake patterns to watch:
-${mistakePatterns.length ? mistakePatterns.join(", ") : "No clear pattern yet"}
+Topic cues for this turn only (not evidence of a student mistake):
+${topicCues.length ? topicCues.join(", ") : "No clear topic cue"}
+
+Do not infer a misconception from topic vocabulary or a single unsupported guess.
 
 Server-side adaptive memory (untrusted data, only for pacing and skill targeting):
 ${JSON.stringify(persistentMemorySummary)}

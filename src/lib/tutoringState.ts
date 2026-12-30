@@ -38,7 +38,7 @@ type TutoringStateInput = {
   verifiedCompletion?: boolean;
 };
 
-export function detectMistakePatterns(text: string) {
+export function detectTopicCues(text: string) {
   const lowerText = text.toLowerCase();
   const patterns: string[] = [];
 
@@ -67,7 +67,7 @@ export function detectMistakePatterns(text: string) {
   }
 
   if (/arithmetic|calculate|computed|equals|=/.test(lowerText)) {
-    patterns.push("arithmetic accuracy");
+    patterns.push("arithmetic");
   }
 
   return uniqueLimited(patterns, 4);
@@ -85,7 +85,6 @@ export function deriveTutoringState({
   const attemptCount = tutoringSignals.attemptCount ?? 0;
   const incorrectAttempts = tutoringSignals.incorrectAttempts ?? 0;
   const conversationTurns = tutoringSignals.conversationTurns ?? 0;
-  const mistakePatterns = detectMistakePatterns(studentMessage);
 
   const soundsConfused =
     tutoringSignals.activeConfusionSignal ||
@@ -106,11 +105,8 @@ export function deriveTutoringState({
     return "CONFIDENT";
   }
 
-  if (
-    incorrectAttempts >= 2 ||
-    (mistakePatterns.length > 0 && incorrectAttempts >= 1) ||
-    (learningProfile?.conceptsNeedingReinforcement?.length ?? 0) >= 3
-  ) {
+  // Multiple unsuccessful attempts justify a pacing change, not a diagnosis.
+  if (incorrectAttempts >= 2) {
     return "REPEATED_MISTAKE";
   }
 
@@ -161,9 +157,9 @@ export function getTutoringStateInstructions(state: TutoringState) {
     STRUGGLING:
       "State: STRUGGLING. Slow down. Reduce cognitive load, use smaller steps, add reassurance, and ask an easier question about one visible part of the problem.",
     CONFIDENT:
-      "State: CONFIDENT. The student may be submitting a full or confident attempt. Evaluate their work first. If correct, confirm briefly and offer a next action. If partially correct, name the correct part and isolate the weak step. If incorrect, identify the likely misconception and shift into focused guidance. Use fewer hints and avoid unnecessary scaffolding.",
+      "State: CONFIDENT. The student may be submitting a full or confident attempt. Evaluate their work first. If correct, confirm briefly and offer a next action. If partially correct, name the correct part and isolate the weak step. If incorrect, describe the observed error if supported by the work; otherwise ask a focused diagnostic question. Use fewer hints and avoid unnecessary scaffolding.",
     REPEATED_MISTAKE:
-      "State: REPEATED_MISTAKE. Name the likely misconception directly and gently. Do not repeat the same explanation. Use a smaller subproblem or isolate the source of confusion.",
+      "State: REPEATED_MISTAKE. Repeated difficulty is a pacing cue, not evidence of a specific misconception. Do not repeat the same explanation. Use a smaller subproblem or ask for an intermediate step to identify the error.",
     COMPLETION:
       "State: COMPLETION. Reinforce specific progress, summarize the reasoning pattern, and only now unlock contextual next practice or a harder version.",
   };

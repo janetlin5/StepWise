@@ -60,3 +60,47 @@ test('wrapped numeric answers use exact grading and preserve sign errors', async
   assert.equal((await evaluateEquationAnswer({ openai, problem: 'Solve 2x=6', studentMessage: 'is x = -3?' })).verdict, 'incorrect');
   assert.equal(submittedEquation('x=3. Can we discuss factoring?'), null);
 });
+
+test('only uniquely matching wrong linear equations receive specific observed-error feedback', () => {
+  const grade = mod.gradeExplicitLinearSolve;
+  const cases = [
+    ['Solve 3x+5=17', '3x=22', 'constant_same_direction'],
+    ['Solve 3x+5=17', '3x=17', 'constant_removed_one_side'],
+    ['Solve 3x+5=17', 'x=12', 'coefficient_not_removed'],
+    ['Solve 3x+5=17', 'x=17/3', 'constant_not_removed'],
+    ['Solve 3x+5=17', 'x=36', 'coefficient_multiplied'],
+    ['Solve -2y-3=5', '-2y=2', 'constant_same_direction'],
+    ['Solve -2y-3=5', '-2y=5', 'constant_removed_one_side'],
+    ['Solve -2y-3=5', 'y=8', 'coefficient_not_removed'],
+    ['Solve -2y-3=5', 'y=-2.5', 'constant_not_removed'],
+    ['Solve -2y-3=5', 'y=-16', 'coefficient_multiplied'],
+    ['Solve 2x=6', 'x=6', 'coefficient_not_removed'],
+    ['Solve 2x=6', 'x=12', 'coefficient_multiplied'],
+    ['Solve 2x+2=4', 'x=2', undefined],
+    ['Solve 2x+6=14', 'x=10', undefined],
+    ['Solve 3x+5=17', '3x=21', undefined],
+    ['Solve 2(x+1)=6', 'x=5', undefined],
+  ];
+  for (const [problem, answer, expected] of cases) {
+    const result = grade(problem, answer);
+    assert.equal(result?.verdict, 'incorrect', problem+' '+answer);
+    assert.equal(result.completedProblem, false);
+    assert.equal(result.observedError, expected, problem+' '+answer);
+    assert.ok(result.nextAction.length > 0);
+    if (problem === 'Solve 2x=6') assert.doesNotMatch(result.explanation,/moving the constant/);
+    if (problem === 'Solve 3x+5=17') assert.doesNotMatch(result.explanation+' '+result.nextAction,/x\s*=\s*4\b/);
+  }
+  for (const [problem, answer, completed] of [
+    ['Solve 3x+5=17','x=4',true],
+    ['Solve 3x+5=17','3x=12',false],
+    ['Solve 2x=6','x=3',true],
+    ['Solve -2y-3=5','y=-4',true],
+  ]) {
+    const result=grade(problem,answer);
+    assert.equal(result.verdict,'correct');
+    assert.equal(result.completedProblem,completed);
+    assert.equal(result.observedError,undefined);
+  }
+  assert.equal(grade('Solve x^2=4','x=2'),null);
+  assert.equal(grade('Solve 2x=6','x=3; x=9'),null);
+});
