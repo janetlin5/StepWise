@@ -39,7 +39,8 @@ export function inferTutorTurnMode(text: string, hasProblemContext: boolean): Tu
   if (isTutorExplanationRequest(value) || isTutorConfusion(value)) return "general";
   if (isPracticeRequest(value)) return "generate_practice";
   if (/^(?:(?:please|can you|could you)\s+)?(?:give me (?:a|another) hint|hint(?: please)?)[.!?]?$/i.test(value)) return "hint";
-  if (hasProposedNumericAnswer(value) || statedAnswer.test(value)) return "check_work";
+  if (hasProposedNumericAnswer(value) || statedAnswer.test(value) ||
+      (isNumericAssignment(value) && /^(?:is\s|i think\s)/i.test(value))) return "check_work";
   // Numbered worksheet verification requires actual mathematical notation.
   if (/\b(?:is|check|verify|correct|right)\b/i.test(value) &&
       /#\s*\d+[a-z]?|\b(?:problem|question|number)\s*\d+[a-z]?/i.test(value) &&
