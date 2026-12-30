@@ -408,3 +408,102 @@ test('observed linear error is turn-scoped; no paid calls or recurring misconcep
   assert.equal(calls,0);
   assert.deepEqual(moderationCalls,[]);
 });
+
+test('targeted practice requires explicit selection, locally revalidates the submitted error, and pins only the new exercise', async () => {
+  const actions=[], memoryEvents=[], moderationCalls=[], messages=[];
+  let providerCalls=0;
+  const row={};
+  const db={from(table){
+    const q={select(){return q},eq(){return q},maybeSingle:async()=>({data:row,error:null}),
+      insert:async rows=>{if(table==='conversation_messages')messages.push(...rows);return {error:null}},
+      update(value){Object.assign(row,value);return q},then(resolve){resolve({error:null})}};
+    return q;
+  }};
+  const route=harness(async()=>{providerCalls++;throw Error('unexpected provider call')},{actions,memoryEvents,moderationCalls,db});
+  const source='Solve 3x+5=17.';
+  const attempt='3x=22';
+  const check=await route.POST(request({currentProblem:source,message:attempt,mode:'check_work'}));
+  assert.equal(check.status,200);
+  const result=await check.json();
+  assert.deepEqual(result.remediationOffer,{focus:'Balancing both sides',sourceProblem:source});
+  assert.equal(result.currentProblem,undefined);
+  assert.equal(row.current_problem,source);
+  assert.deepEqual(actions,['reserve','release']);
+  const before=memoryEvents.length;
+  actions.length=0;
+  const selected=await route.POST(request({currentProblem:source,message:'Try targeted practice.',mode:'generate_practice',remediationAttempt:attempt,observedError:'coefficient_multiplied'}));
+  assert.equal(selected.status,200);
+  const next=await selected.json();
+  assert.equal(next.targetedPractice,true);
+  assert.match(next.currentProblem,/^Solve x [+-] \d+ = -?\d+\.$/);
+  assert.equal(next.answerEvaluation,undefined);
+  assert.equal(row.current_problem,next.currentProblem);
+  assert.equal(row.pinned_problem,next.currentProblem);
+  assert.equal(row.metadata.worksheetContext,null);
+  assert.equal(memoryEvents.length,before,'opening practice is not performance evidence');
+  assert.deepEqual(actions,['reserve','release']);
+  actions.length=0;
+  const stale=await route.POST(request({currentProblem:source,message:'Try targeted practice.',mode:'generate_practice',remediationAttempt:attempt}));
+  assert.equal(stale.status,400);
+  assert.deepEqual(actions,[]);
+  assert.equal(row.pinned_problem,next.currentProblem);
+  // The generated question is checked against the new pin, not source.
+  // Compute independently from the public prompt, never from a hidden answer field.
+  const m=next.currentProblem.match(/^Solve x ([+-]) (\d+) = (-?\d+)\.$/);
+  const solution=Number(m[3])-(m[1]==='+'?1:-1)*Number(m[2]);
+  actions.length=0;
+  const checked=await route.POST(request({currentProblem:next.currentProblem,message:'x='+solution,mode:'check_work'}));
+  assert.equal(checked.status,200);
+  assert.deepEqual((await checked.json()).answerEvaluation,{verdict:'correct',completedProblem:true});
+  assert.deepEqual(actions,['reserve','release']);
+  assert.equal(providerCalls,0);
+  assert.deepEqual(moderationCalls,[]);
+});
+
+test('invalid, fabricated, ambiguous, or unsafe targeted requests never fall back to paid practice', async () => {
+  const actions=[]; let calls=0;
+  const model=async()=>{calls++;throw Error('unexpected paid call')};
+  const body={currentProblem:'Solve 3x+5=17.',message:'Try targeted practice.',mode:'generate_practice',remediationAttempt:'3x=22'};
+  const db={from(){const q={select(){return q},eq(){return q},maybeSingle:async()=>({data:{pinned_problem:body.currentProblem},error:null})};return q;}};
+  for(const [patch,status] of [
+    [{remediationAttempt:'x=4'},400],
+    [{remediationAttempt:'x=99'},400],
+    [{remediationAttempt:'3x=22; x=4'},400],
+    [{remediationAttempt:'3x=22 student@example.com'},400],
+    [{remediationAttempt:123},400],
+    [{remediationAttempt:''},400],
+    [{remediationAttempt:'3x=22',mode:'check_work'},400],
+    [{remediationAttempt:'3x=22',message:'generate a new problem'},400],
+    [{remediationAttempt:'x=2',currentProblem:'Solve 2x+2=4.'},400],
+    [{remediationAttempt:'x=2',currentProblem:'Solve x^2=4.'},400],
+    [{worksheetContext:{currentProblem:'3x+5=17',problems:[{id:'one',label:'1',extractedText:'3x+5=17'}]}},400],
+  ]) {
+    const r=await harness(model,{actions,db}).POST(request({...body,...patch}));
+    assert.equal(r.status,status,JSON.stringify(patch));
+  }
+  for(const [options,status] of [[{signedIn:false},401],[{eligible:false},403],[{reserveDecision:'budget_exceeded'},503]]){
+    const r=await harness(model,{...options,actions,db}).POST(request(body));
+    assert.equal(r.status,status);
+  }
+  assert.equal(calls,0);
+  assert.deepEqual(actions,['reserve'],'only the budget-denied valid request attempts reservation');
+});
+
+test('practice offers never change the pin on an unknown, correct or ambiguous step, and context read failures deny selection',async()=>{
+  const actions=[];let calls=0;
+  const model=async()=>{calls++;throw Error('unexpected paid call')};
+  const route=harness(model,{actions});
+  for(const message of ['x=4','x=99','3x=12']){
+    const r=await route.POST(request({currentProblem:'Solve 3x+5=17.',message,mode:'check_work'}));
+    assert.equal(r.status,200);
+    const data=await r.json();
+    assert.equal(data.remediationOffer,undefined);
+    assert.equal(data.currentProblem,undefined);
+  }
+  const db={from(){const q={select(){return q},eq(){return q},maybeSingle:async()=>({data:null,error:{message:'fixture error'}})};return q;}};
+  actions.length=0;
+  const r=await harness(model,{actions,db}).POST(request({currentProblem:'Solve 3x+5=17.',message:'Try targeted practice.',mode:'generate_practice',remediationAttempt:'3x=22'}));
+  assert.equal(r.status,503);
+  assert.deepEqual(actions,[]);
+  assert.equal(calls,0);
+});

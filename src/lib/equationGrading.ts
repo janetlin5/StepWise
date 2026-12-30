@@ -243,6 +243,45 @@ export function gradeExplicitLinearSolve(problem: string, studentMessage: string
   } catch { return null; }
 }
 
+/** A new, bounded, locally checked exercise derived from a supported wrong step.
+ * This is practice selection, not proof of a historical learner weakness.
+ * Regrade supplied evidence every time; never accept a client error code.
+ * Only the question and focus leave this function, not its solution. */
+export function createTargetedLinearPractice(problem: string, attempt: string): { currentProblem: string; focus: string } | null {
+  const result = gradeExplicitLinearSolve(problem, attempt);
+  if (result?.verdict !== "incorrect" || !result.observedError) return null;
+  const task = problem.trim().match(/^solve(?:\s+for\s+([xy]))?\s*:?\s+([^\r\n]+?)\.?$/i);
+  if (!task) return null;
+  const source = normalize(task[2]);
+  const canonical = source.replace(/\s+/g, "").match(/^([+-]?\d{0,6})([xy])(?:([+-]\d{1,6}))?=([+-]?\d{1,6})$/);
+  const submitted = submittedEquation(attempt);
+  if (!canonical || !submitted) return null;
+  const [ , coefficient, variable, constant = "0", rhs ] = canonical;
+  const a = signedCoefficient(coefficient), b = BigInt(constant), c = BigInt(rhs);
+  const constantFocus = result.observedError === "constant_same_direction" || result.observedError === "constant_removed_one_side" || (result.observedError === "constant_not_removed" && a === BigInt(1));
+  const orderFocus = result.observedError === "constant_not_removed" && !constantFocus;
+  const focus = constantFocus ? "Balancing both sides" : orderFocus ? "Undoing operations in order" : "Undoing multiplication";
+  // Finite deterministic candidates, preserving relevant signs while reducing
+  // extraneous complexity. A distinct root prevents answer reuse from the source.
+  const seed = Number((a*a + b*b + c*c) % BigInt(6));
+  const roots = [-3, -2, 2, 3, 5, 7];
+  for (let i = 0; i < roots.length; i++) {
+    const solution = roots[(seed + i) % roots.length];
+    const nextA = constantFocus ? 1 : (a < 0 ? -1 : 1) * (2 + (seed + i) % 3);
+    const nextB = constantFocus || orderFocus ? (b < 0 ? -1 : 1) * (3 + (seed + i) % 5) : 0;
+    const nextC = nextA * solution + nextB;
+    const equation = `${nextA === 1 ? "" : nextA}${variable}${nextB > 0 ? ` + ${nextB}` : nextB < 0 ? ` - ${-nextB}` : ""} = ${nextC}`;
+    const currentProblem = `Solve ${equation}.`;
+    const checked = gradeExplicitLinearSolve(currentProblem, `${variable}=${solution}`);
+    // Explicitly prove the new problem has the intended solution, differs
+    // from the source and cannot be solved by repeating the wrong submission.
+    if (checked?.verdict === "correct" && checked.completedProblem &&
+        equationsEquivalent(source, equation) === false &&
+        equationsEquivalent(submitted, equation) === false) return { currentProblem, focus };
+  }
+  return null;
+}
+
 export async function evaluateEquationAnswer({ openai, problem, studentMessage }: {
   openai: OpenAI; problem: string; studentMessage: string;
 }): Promise<CoordinateEvaluation | null> {

@@ -5,7 +5,7 @@ import { paidAiAllowed } from "@/lib/deploymentIsolation";
 import { AtomicUsageError, prepareAtomicUsage, type AtomicUsageScope } from "@/lib/atomicUsage";
 import { authorizeSession } from "@/lib/sessionOwnership";
 import { ApiInputError, readJsonObject, requireTextWithinLimit, validateLearningProfile, sanitizeTutoringSignals } from "@/lib/apiSecurity";
-import { evaluateEquationAnswer } from "@/lib/equationGrading";
+import { createTargetedLinearPractice, evaluateEquationAnswer } from "@/lib/equationGrading";
 import type { LinearErrorPattern } from "@/lib/coordinateGrading";
 import { evaluateCoordinateAnswer, isCoordinateCheck } from "@/lib/coordinateGrading";
 import { hasProposedNumericAnswer } from "@/lib/answerCheckIntent";
@@ -88,6 +88,7 @@ type DemoHelpRequest = {
   practiceTopic?: string;
   practiceDifficulty?: string;
   practiceType?: string;
+  remediationAttempt?: string;
   learningProfile?: LearningProfile;
   tutoringSignals?: TutoringSignals;
   sessionId?: string;
@@ -352,7 +353,7 @@ export async function POST(request: Request) {
       );
     }
 
-    const body = (await readJsonObject(request, 256000, ["message", "mode", "problem", "currentProblem", "practiceTopic", "practiceDifficulty", "practiceType", "sessionId"])) as DemoHelpRequest;
+    const body = (await readJsonObject(request, 256000, ["message", "mode", "problem", "currentProblem", "practiceTopic", "practiceDifficulty", "practiceType", "sessionId", "remediationAttempt"])) as DemoHelpRequest;
     if (!body || typeof body !== "object" || Array.isArray(body) ||
       (body.message !== undefined && typeof body.message !== "string")) {
       return NextResponse.json({ message: "Please provide a text message." }, { status: 400 });
@@ -389,7 +390,7 @@ export async function POST(request: Request) {
     }
     if (containsDirectIdentifier(studentMessage, body.problem, body.currentProblem,
       body.conversationHistory, body.practiceTopic, body.practiceDifficulty, body.practiceType,
-      body.worksheetContext, body.learningProfile, body.tutoringSignals)) {
+      body.worksheetContext, body.learningProfile, body.tutoringSignals, body.remediationAttempt)) {
       return NextResponse.json({ message: PRIVACY_NOTICE }, { status: 400, headers: { "Cache-Control": "no-store" } });
     }
 
@@ -401,7 +402,15 @@ export async function POST(request: Request) {
       MAX_PROBLEM_CHARS
     );
 
-    const policyNotice = tutorRequestNotice(studentMessage, problemField, currentProblemField, body.practiceTopic, body.practiceDifficulty, body.practiceType);
+    const remediationAttempt = requireTextWithinLimit(body.remediationAttempt, MAX_STUDENT_MESSAGE_CHARS);
+    const targetedRequest = body.remediationAttempt !== undefined;
+    if (hasExplicitDistress(remediationAttempt)) {
+      return NextResponse.json({ message: DISTRESS_NOTICE, safetyNotice: true }, { headers: { "Cache-Control": "no-store" } });
+    }
+    if (targetedRequest && (requestedMode !== "generate_practice" || studentMessage !== "Try targeted practice." || !remediationAttempt)) {
+      throw new ApiInputError("Please select a targeted practice exercise from an answer check.");
+    }
+    const policyNotice = tutorRequestNotice(studentMessage, problemField, currentProblemField, body.practiceTopic, body.practiceDifficulty, body.practiceType, remediationAttempt);
     if (policyNotice) return NextResponse.json({ message: policyNotice, safetyNotice: true }, { headers: { "Cache-Control": "no-store" } });
 
     const rawProblemContext = [problemField, currentProblemField]
@@ -480,21 +489,39 @@ export async function POST(request: Request) {
     }
 
     mark("usage_check");
-    if (user && activeSessionId && !worksheetContext) {
+    let storedPracticePin: string | null = null;
+    if (user && activeSessionId && (!worksheetContext || targetedRequest)) {
       try {
         const supabase = createSupabaseServerClient(accessToken);
-        const { data: session } = await supabase
+        const { data: session, error: sessionReadError } = await supabase
           .from("learning_sessions")
-          .select("tutor_thread, metadata")
+          .select("tutor_thread, metadata, current_problem, pinned_problem")
           .eq("id", activeSessionId)
           .eq("user_id", user.id)
           .maybeSingle();
 
-        worksheetContext = getStoredWorksheetContext(session);
+        if (sessionReadError && targetedRequest) throw new ApiInputError("Unable to verify the active practice context. Please try again.", 503);
+        const storedPin = session?.pinned_problem ?? session?.current_problem;
+        storedPracticePin = typeof storedPin === "string" ? storedPin.trim() : null;
+        worksheetContext = worksheetContext ?? getStoredWorksheetContext(session);
       } catch (error) {
         console.error("Worksheet context load error:");
+        if (targetedRequest) throw new ApiInputError("Unable to verify the active practice context. Please try again.", 503);
       }
     }
+
+    const requestedPracticePin = currentProblemField || problemField;
+    const targetedPractice = targetedRequest && !worksheetContext && storedPracticePin === requestedPracticePin
+      ? createTargetedLinearPractice(requestedPracticePin, remediationAttempt)
+      : null;
+    // Invalid inputs never fall back to paid generation.
+    if (targetedRequest && !targetedPractice) {
+      throw new ApiInputError("Targeted practice is unavailable for that step. Check your work again or choose regular practice.");
+    }
+    const targetedMessage = targetedPractice
+      ? `${targetedPractice.currentProblem}\n\nFocus: ${targetedPractice.focus}. Try this one on your own, then check your work.`
+      : null;
+    if (targetedMessage) assertTutorOutput(targetedMessage);
 
     const worksheetReference = findReferencedWorksheetProblem({
       message: studentMessage,
@@ -537,6 +564,7 @@ export async function POST(request: Request) {
       models:[process.env.OPENAI_MODEL ?? "gpt-4.1-mini"],maxCalls:3,maxOutputTokens:700});
     const openai = usageScope.meter(new OpenAI({apiKey:process.env.OPENAI_API_KEY,timeout:45000,maxRetries:0}));
     let problem =
+      targetedPractice?.currentProblem ||
       referencedWorksheetProblem?.extractedText ||
       currentProblemField ||
       problemField ||
@@ -651,7 +679,8 @@ export async function POST(request: Request) {
       if (!user) return;
       let saved = true;
       // Usage is settled before persistence; only learning and thread writes remain.
-      const memoryWrite = (accountMemoryRetrieved ? recordLearningMemoryEvent({
+      // Opening a targeted exercise is not a learner performance observation.
+      const memoryWrite = (accountMemoryRetrieved && !targetedPractice ? recordLearningMemoryEvent({
         userId: user.id,
         accessToken,
         sessionId: activeSessionId!,
@@ -785,6 +814,11 @@ export async function POST(request: Request) {
     };
 
     if (mode === "generate_practice") {
+      if (targetedPractice && targetedMessage) {
+        await usageScope.finish();
+        await persistTutorResponse(targetedMessage);
+        return NextResponse.json({ message: targetedMessage, currentProblem: problem, sessionId: activeSessionId, targetedPractice: true }, { headers: { "Cache-Control": "no-store" } });
+      }
       // Keep the question separate from tutoring prose: all later checks use
       // this exact problem, including after restoring a saved session.
       const completion = await openai.chat.completions.create({
@@ -848,13 +882,16 @@ export async function POST(request: Request) {
       // original JSON path. Streaming reports save failures separately.
       await usageScope.finish();
       await persistTutorResponse(message).catch(() => {});
+      const offer = answerEvaluation?.observedError && !worksheetContext
+        ? createTargetedLinearPractice(problem, studentMessage) : null;
       const answerResponseBody = {
         message,
+        remediationOffer: offer ? { focus: offer.focus, sourceProblem: problem } : undefined,
         answerEvaluation: answerEvaluation ? { verdict: answerEvaluation.verdict, completedProblem: evaluatedCompletion } : undefined,
         activeWorksheetProblem,
         sessionId: activeSessionId,
       };
-      const answerResponse = NextResponse.json(answerResponseBody);
+      const answerResponse = NextResponse.json(answerResponseBody, { headers: { "Cache-Control": "no-store" } });
       return answerResponse;
     } else {
       const generate = (signal: AbortSignal) => openai.chat.completions.create({

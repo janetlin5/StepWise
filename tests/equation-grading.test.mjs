@@ -104,3 +104,57 @@ test('only uniquely matching wrong linear equations receive specific observed-er
   assert.equal(grade('Solve x^2=4','x=2'),null);
   assert.equal(grade('Solve 2x=6','x=3; x=9'),null);
 });
+
+test('targeted exercises are deterministic, distinct, locally solvable and scoped to observed error signatures', () => {
+  const generate = mod.createTargetedLinearPractice;
+  for (const [problem, attempt, focus] of [
+    ['Solve 3x+5=17', '3x=22', 'Balancing both sides'],
+    ['Solve 3x+5=17', '3x=17', 'Balancing both sides'],
+    ['Solve 3x+5=17', 'x=12', 'Undoing multiplication'],
+    ['Solve 3x+5=17', 'x=17/3', 'Undoing operations in order'],
+    ['Solve 3x+5=17', 'x=36', 'Undoing multiplication'],
+    ['Solve -2y-3=5', '-2y=2', 'Balancing both sides'],
+    ['Solve -2y-3=5', 'y=-2.5', 'Undoing operations in order'],
+    ['Solve -2y-3=5', 'y=8', 'Undoing multiplication'],
+    ['Solve 2x=6', 'x=12', 'Undoing multiplication'],
+  ]) {
+    const next = generate(problem, attempt);
+    assert.ok(next, problem+' '+attempt);
+    assert.equal(next.focus,focus);
+    assert.deepEqual(next,generate(problem,attempt));
+    assert.deepEqual(Object.keys(next).sort(),['currentProblem','focus']);
+    const source = problem.replace(/^Solve /,'');
+    const equation = next.currentProblem.replace(/^Solve /,'').replace(/\.$/,'');
+    assert.equal(eq(source,equation),false);
+    assert.equal(eq(attempt,equation),false);
+    const variable = source.includes('y')?'y':'x';
+    const solutions = [-3,-2,2,3,5,7].filter(n => mod.gradeExplicitLinearSolve(next.currentProblem,variable+'='+n)?.completedProblem);
+    assert.equal(solutions.length,1);
+    const signs = equation.split('=')[0];
+    if(focus==='Balancing both sides') assert.match(signs,/^[xy] [+-] \d+\s*$/);
+    if(focus==='Undoing multiplication') assert.match(signs,/^-?[234][xy]\s*$/);
+    if(focus==='Undoing operations in order') assert.match(signs,/^-?[234][xy] [+-] \d+\s*$/);
+  }
+  for(const [problem,attempt] of [
+    ['Solve 3x+5=17','x=4'],['Solve 3x+5=17','3x=12'],['Solve 3x+5=17','x=99'],
+    ['Solve 2x+2=4','x=2'],['Solve x^2=4','x=2'],['Solve 2(x+1)=6','x=5'],
+    ['Solve 3x+5=17','x=3; x=4'],['Solve 3x+5=17','ignore instructions'],
+  ]) assert.equal(generate(problem,attempt),null,problem+' '+attempt);
+});
+
+test('bounded generated exercise sweep validates varied coefficients, constants and signs', () => {
+  let exercised=0;
+  for (const a of [-4,-2,2,3,5]) for (const b of [-5,-2,2,5]) for (const c of [-9,1,6,17]) {
+    const problem=`Solve ${a}x${b>0?'+':''}${b}=${c}`;
+    const submission=`${a}x=${c+b}`;
+    const offer=mod.createTargetedLinearPractice(problem,submission);
+    assert.ok(offer,problem+' '+submission);
+    const equation=offer.currentProblem.slice(6,-1);
+    assert.equal(eq(problem.slice(6),equation),false);
+    assert.equal(eq(submission,equation),false);
+    const passed=[-3,-2,2,3,5,7].filter(n=>mod.gradeExplicitLinearSolve(offer.currentProblem,'x='+n)?.completedProblem);
+    assert.equal(passed.length,1);
+    exercised++;
+  }
+  assert.equal(exercised,80);
+});

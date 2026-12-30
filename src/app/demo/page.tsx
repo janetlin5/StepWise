@@ -44,6 +44,7 @@ type PracticeOptions = {
   practiceTopic?: string;
   practiceDifficulty?: string;
   practiceType?: string;
+  remediationAttempt?: string;
 };
 
 type HintLevel =
@@ -71,6 +72,8 @@ type TutorHelpResponse = {
   safetyNotice?: boolean;
   activeWorksheetProblem?: string;
   currentProblem?: string;
+  remediationOffer?: { focus: string; sourceProblem: string };
+  targetedPractice?: boolean;
   answerEvaluation?: { verdict: "correct" | "partially_correct" | "incorrect" | "ambiguous"; completedProblem: boolean };
   message?: string;
   anonymousUsage?: AnonymousUsagePayload;
@@ -828,6 +831,8 @@ function AccountTutor({ expectedUserId }: { expectedUserId: string }) {
   const [attemptCount, setAttemptCount] = useState(0);
   const [incorrectAttempts, setIncorrectAttempts] = useState(0);
   const [verifiedProblemComplete, setVerifiedProblemComplete] = useState(false);
+  // Only hold the latest turn's optional practice action in component memory.
+  const [remediationOffer, setRemediationOffer] = useState<{ focus: string; sourceProblem: string; sourceAttempt: string; sessionId: string } | null>(null);
   const [learningProfile, setLearningProfile] = useState<LearningProfile>(
     createDefaultLearningProfile
   );
@@ -1393,6 +1398,7 @@ function AccountTutor({ expectedUserId }: { expectedUserId: string }) {
   }
 
   async function loadConversation(sessionIdToLoad: string) {
+    if (tutorRequestLock.current) return;
     try {
       setIsLoadingHistory(true);
       setHistoryMessage("");
@@ -1419,6 +1425,7 @@ function AccountTutor({ expectedUserId }: { expectedUserId: string }) {
         content: message.content,
       }));
 
+      setRemediationOffer(null);
       setVerifiedProblemComplete(false);
       setSessionId(data.session.id);
       const restoredProblem =
@@ -1465,6 +1472,7 @@ function AccountTutor({ expectedUserId }: { expectedUserId: string }) {
   }
 
   function startNewConversation() {
+    setRemediationOffer(null);
     try { clearAnonymousTranscript(window.sessionStorage); } catch { /* Storage unavailable. */ }
     setSessionId(crypto.randomUUID());
     setVerifiedProblemComplete(false);
@@ -1985,6 +1993,7 @@ function AccountTutor({ expectedUserId }: { expectedUserId: string }) {
   }
 
   async function handleUploadedFile(file: File) {
+    setRemediationOffer(null);
     if (!canUseDemo() || isThinking || isTutorRequestPending || isExtracting) return;
 
     setUploadedFile(file);
@@ -2250,6 +2259,7 @@ function AccountTutor({ expectedUserId }: { expectedUserId: string }) {
   }
 
   function handleFileInput(event: ChangeEvent<HTMLInputElement>) {
+    setRemediationOffer(null);
     const file = event.target.files?.[0];
 
     if (file) {
@@ -2320,6 +2330,7 @@ function AccountTutor({ expectedUserId }: { expectedUserId: string }) {
     }
 
     tutorRequestLock.current = true;
+    setRemediationOffer(null);
     setInterruptedRequest(null);
     setIsTutorRequestPending(true);
     let streamedMessageId: number | null = null;
@@ -2436,6 +2447,12 @@ function AccountTutor({ expectedUserId }: { expectedUserId: string }) {
       applyWorksheetPin(data.activeWorksheetProblem);
       if (data.currentProblem) {
         setVerifiedProblemComplete(false);
+        if (data.targetedPractice) {
+          setAttempt("");
+          setAttemptCount(0);
+          setIncorrectAttempts(0);
+          setHintRequests(0);
+        }
         setCurrentProblem(data.currentProblem);
         setProblem(data.currentProblem);
         setActiveWorksheetContext(null);
@@ -2446,6 +2463,10 @@ function AccountTutor({ expectedUserId }: { expectedUserId: string }) {
       }
       if (data.answerEvaluation) {
         setVerifiedProblemComplete(data.answerEvaluation.completedProblem);
+        if (data.answerEvaluation.verdict === "incorrect" && data.remediationOffer &&
+            data.remediationOffer.sourceProblem === effectiveCurrentProblem && !activeWorksheetContext) {
+          setRemediationOffer({ ...data.remediationOffer, sourceAttempt: studentMessage, sessionId: data.sessionId ?? sessionId });
+        }
       }
       const verdict = data.answerEvaluation?.verdict;
       if (verdict && verdict !== "ambiguous") {
@@ -2453,7 +2474,7 @@ function AccountTutor({ expectedUserId }: { expectedUserId: string }) {
         if (verdict !== "correct") setIncorrectAttempts((count) => count + 1);
       }
       addMessage("assistant", tutorMessage);
-      rememberLearningEvent(mode, studentMessage, undefined, tutorMessage, data);
+      if (!data.targetedPractice) rememberLearningEvent(mode, studentMessage, undefined, tutorMessage, data);
       setLastTutorMode(mode);
       syncInteractionUsage(data);
       if (isLoggedIn) {
@@ -2996,6 +3017,7 @@ function AccountTutor({ expectedUserId }: { expectedUserId: string }) {
                 <>
                   <button
                     onClick={startNewConversation}
+                    disabled={isTutorRequestPending || isThinking || isLoadingHistory}
                     className="w-full rounded-2xl bg-white px-3 py-2.5 text-left text-xs font-semibold text-cyan-800 shadow-sm transition hover:bg-cyan-50"
                   >
                     Start a new tutoring chat
@@ -3015,6 +3037,7 @@ function AccountTutor({ expectedUserId }: { expectedUserId: string }) {
                         <button
                           key={conversation.id}
                           onClick={() => void loadConversation(conversation.id)}
+                          disabled={isTutorRequestPending || isThinking}
                           className={`w-full rounded-2xl px-3 py-2 text-left transition ${
                             conversation.id === sessionId
                               ? "bg-cyan-50 text-cyan-900 ring-1 ring-cyan-100"
@@ -3252,6 +3275,29 @@ function AccountTutor({ expectedUserId }: { expectedUserId: string }) {
                             {prompt}
                           </button>
                         ))}
+                      </div>
+                    </div>
+                  )}
+
+                  {remediationOffer && remediationOffer.sessionId === sessionId &&
+                    remediationOffer.sourceProblem === currentProblem.trim() &&
+                    !activeWorksheetContext && !uploadedFile && !isLoadingHistory && !isTutorRequestPending &&
+                    !isThinking && !usageLimitReached && accessReady && !attempt.trim() && (
+                    <div className="rounded-2xl border border-cyan-100 bg-cyan-50/60 p-4 text-sm text-slate-700">
+                      <p className="font-semibold text-slate-900">Optional practice: {remediationOffer.focus}</p>
+                      <p className="mt-1">Try a new problem focused on this step, or keep working on the current one.</p>
+                      <div className="mt-3 flex flex-wrap gap-2">
+                        <button type="button" className="rounded-full bg-cyan-700 px-4 py-2 font-semibold text-white hover:bg-cyan-800"
+                          onClick={() => {
+                            if (tutorRequestLock.current || !canUseDemo()) return;
+                            const sourceAttempt = remediationOffer.sourceAttempt;
+                            addMessage("user", "Try targeted practice.");
+                            void requestTutorHelp("generate_practice", "Try targeted practice.", { remediationAttempt: sourceAttempt });
+                          }}>
+                          Try targeted practice
+                        </button>
+                        <button type="button" className="rounded-full px-4 py-2 font-semibold text-slate-600 hover:bg-white"
+                          onClick={() => setRemediationOffer(null)}>Keep working here</button>
                       </div>
                     </div>
                   )}
