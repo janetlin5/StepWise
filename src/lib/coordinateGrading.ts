@@ -7,6 +7,8 @@ export type CoordinateEvaluation = {
   incorrectPieces: string[];
   confidence: number;
   nextAction: string;
+  /** Present only when the grader can distinguish a solved problem from an equivalent step. */
+  completedProblem?: boolean;
   expectedAnswer?: { answerType: "point"; coordinates: string[] };
 };
 

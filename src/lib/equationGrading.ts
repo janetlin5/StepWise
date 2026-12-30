@@ -145,9 +145,55 @@ export function equationTarget(text: string) {
   return `Find the requested equation or an equivalent reformulation of the original equation.${number ? ` Use problem #${number}.` : ''}`;
 }
 
+/** Exact offline grading for an explicitly stated, single-variable linear solve.
+ * Never infer which task the student meant from prose, a worksheet or history.
+ * Unsupported forms retain the existing metered solver path. */
+export function gradeExplicitLinearSolve(problem: string, studentMessage: string): CoordinateEvaluation | null {
+  const task = problem.trim().match(/^solve(?:\s+for\s+([xy]))?\s*:?\s+([^\r\n]+?)\.?$/i);
+  if (!task) return null;
+  const original = normalize(task[2]);
+  const candidate = submittedEquation(studentMessage);
+  if (!candidate || /\^/.test(original) || /\^/.test(normalize(candidate))) return null;
+  try {
+    const expected = parseEquation(original);
+    const submitted = parseEquation(candidate);
+    const axis = expected.has('1,0') ? '1,0' : '0,1';
+    const variable = axis === '1,0' ? 'x' : 'y';
+    const isSingleLine = (p: Poly) => p.has(axis) && [...p.keys()].every(k => k === axis || k === '0,0');
+    // Reject mixed-variable notation even if a variable algebraically cancels.
+    const other = variable === 'x' ? /y/ : /x/;
+    if (!isSingleLine(expected) || !isSingleLine(submitted) || other.test(original) || other.test(normalize(candidate)) ||
+        (task[1] && task[1].toLowerCase() !== variable)) return null;
+    const equivalent = equationsEquivalent(original, candidate);
+    if (equivalent === null) return null;
+    const normalized = normalize(candidate).trim();
+    const [left, right] = normalized.split('=');
+    const isolated = (left.trim() === variable && !/[xy]/.test(right)) ||
+      (right.trim() === variable && !/[xy]/.test(left));
+    if (equivalent) {
+      return { verdict: 'correct', confidence: 1, completedProblem: isolated,
+        explanation: isolated ? 'Your value satisfies the original equation.' : 'Your equation has the same solution as the original, but the variable is not isolated yet.',
+        correctPieces: [isolated ? 'Solution' : 'Equivalent step'], incorrectPieces: [],
+        nextAction: isolated ? '' : `Try isolating ${variable} on its own.` };
+    }
+    const linear = original.replace(/\s+/g, '').match(/^(-?\d*)([xy])([+-]\d+)=(-?\d+)$/);
+    const step = normalized.replace(/\s+/g, '').match(/^(-?\d*)([xy])=(-?\d+)$/);
+    const arithmeticHint = linear && step && linear[1] === step[1] && linear[2] === step[2];
+    const constant = arithmeticHint ? Number(linear[3]) : 0;
+    const rightValue = arithmeticHint ? Number(linear[4]) : 0;
+    const safeHint = arithmeticHint && Number.isSafeInteger(constant) && Number.isSafeInteger(rightValue);
+    return { verdict: 'incorrect', confidence: 1, completedProblem: false,
+      explanation: safeHint ? 'You kept the variable term, but the number on the other side needs another look.' : 'Your equation has a different solution from the original.',
+      correctPieces: safeHint ? ['Variable term'] : [], incorrectPieces: [safeHint ? 'Arithmetic on the right-hand side' : 'Equation equivalence'],
+      nextAction: safeHint ? `What is ${rightValue} ${constant >= 0 ? '−' : '+'} ${Math.abs(constant)} when you ${constant >= 0 ? 'subtract' : 'add'} ${Math.abs(constant)} on both sides?` : `Check that you perform the same operation on both sides.` };
+  } catch { return null; }
+}
+
 export async function evaluateEquationAnswer({ openai, problem, studentMessage }: {
   openai: OpenAI; problem: string; studentMessage: string;
 }): Promise<CoordinateEvaluation | null> {
+  const local = gradeExplicitLinearSolve(problem, studentMessage);
+  if (local) return local;
   const submitted = submittedEquation(studentMessage);
   if (!submitted) return null;
   const ambiguous = (): CoordinateEvaluation => ({ verdict: 'ambiguous', explanation: 'I can’t verify this equation confidently from the current problem.', correctPieces: [], incorrectPieces: [], confidence: 0, nextAction: 'Please confirm the exact original problem.' });

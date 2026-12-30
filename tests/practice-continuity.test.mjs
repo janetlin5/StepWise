@@ -16,10 +16,10 @@ function harness(model, options = {}) {
     const js = ts.transpileModule(fs.readFileSync(path, 'utf8'), { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 } }).outputText;
     new Function('exports', 'require', js)(exports, id => {
       if (id === 'server-only') return {};
-      if (id === 'openai') return { default: class { moderations = { create: async ()=>({results:[{flagged:false,categories:Object.fromEntries(["harassment","harassment/threatening","hate","hate/threatening","illicit","illicit/violent","self-harm","self-harm/instructions","self-harm/intent","sexual","sexual/minors","violence","violence/graphic"].map(key=>[key,false]))}]}) }; chat = { completions: { create: async input => ({...await model(input),model:input.model,usage:{prompt_tokens:20,completion_tokens:10}}) } }; } };
+      if (id === 'openai') return { default: class { moderations = { create: async ()=>{options.moderationCalls?.push("moderate");return ({results:[{flagged:false,categories:Object.fromEntries(["harassment","harassment/threatening","hate","hate/threatening","illicit","illicit/violent","self-harm","self-harm/instructions","self-harm/intent","sexual","sexual/minors","violence","violence/graphic"].map(key=>[key,false]))}]})} }; chat = { completions: { create: async input => ({...await model(input),model:input.model,usage:{prompt_tokens:20,completion_tokens:10}}) } }; } };
       if (id === '@/lib/atomicUsage') {
         const actual=load('src/lib/atomicUsage.ts');
-        return {...actual,prepareAtomicUsage: async ({models,maxCalls,maxOutputTokens})=>actual.beginUsageScope({maxCalls,maxOutputTokens,policy:{version:'mock',approvalHash:"\\xabababababababababababababababababababababababababababababababab",models:Object.fromEntries(models.map(name=>[name,{maxInputTokens:10000,inputMicrousdPerMillion:1000000,cachedInputMicrousdPerMillion:1000000,outputMicrousdPerMillion:1000000,responseModels:[name]}]))},rpc:async({p_action})=>({client_request_id:'11111111-1111-4111-8111-111111111111',decision:({reserve:options.reserveDecision??'reserved',dispatch:'authorized',record:'recorded',complete:'completed',release:'released',uncertain:'uncertain'})[p_action]})})};
+        return {...actual,prepareAtomicUsage: async ({models,maxCalls,maxOutputTokens})=>actual.beginUsageScope({maxCalls,maxOutputTokens,policy:{version:'mock',approvalHash:"\\xabababababababababababababababababababababababababababababababab",models:Object.fromEntries(models.map(name=>[name,{maxInputTokens:10000,inputMicrousdPerMillion:1000000,cachedInputMicrousdPerMillion:1000000,outputMicrousdPerMillion:1000000,responseModels:[name]}]))},rpc:async({p_action})=>{options.actions?.push(p_action);return ({client_request_id:'11111111-1111-4111-8111-111111111111',decision:({reserve:options.reserveDecision??'reserved',dispatch:'authorized',record:'recorded',complete:'completed',release:'released',uncertain:'uncertain'})[p_action]})}})};
       }
       if (id === '@/lib/anonymousUsage' && options.guestEnabled) {
         const actual=load('src/lib/atomicUsage.ts');
@@ -64,10 +64,7 @@ test('two successive generated questions become the exact context for grading', 
   const route = harness(async input => {
     calls.push(input);
     if (input.messages[0].content.startsWith('Generate one self-contained')) return response(generations.shift());
-    const prompt = input.messages.at(-1).content;
-    if (prompt.includes('Solve 4y + 7 = 19.')) return response({ answerType: 'equation', expected: '4y+7=19' });
-    if (prompt.includes('Solve 2x + 6 = 20.')) return response({ answerType: 'equation', expected: '2x+6=20' });
-    throw Error('Grading received stale problem');
+    throw Error('Explicit linear grading must not invoke the model');
   });
   let active = 'Solve 3x + 5 = 17.';
   for (const [expected, answer] of [['Solve 4y + 7 = 19.', 'y=3'], ['Solve 2x + 6 = 20.', 'x=7']]) {
@@ -83,7 +80,7 @@ test('two successive generated questions become the exact context for grading', 
     assert.equal(verdict.answerEvaluation.verdict, 'correct');
     assert.equal(verdict.answerEvaluation.completedProblem, true);
   }
-  assert.equal(calls.length, 4);
+  assert.equal(calls.length, 2);
 });
 
 test('wrong and intermediate steps are evaluated without claiming problem completion', async () => {
@@ -93,6 +90,7 @@ test('wrong and intermediate steps are evaluated without claiming problem comple
     assert.equal(result.answerEvaluation.verdict, expectedVerdict);
     assert.equal(result.answerEvaluation.completedProblem, false);
     if (expectedVerdict === 'incorrect') assert.match(result.message, /17 − 5/);
+    else { assert.match(result.message, /step is correct/i); assert.match(result.message, /isolating x/i); assert.doesNotMatch(result.message, /ready to move on/i); }
   }
 });
 
@@ -162,4 +160,82 @@ test('guest flags and client age assertions cannot bypass the eligibility gate',
  const denied=await harness(model,{eligible:false}).POST(request(body));
  assert.equal(denied.status,403);assert.equal(denied.headers.get('cache-control'),'no-store');
  assert.deepEqual(actions,[]);assert.equal(calls,0);
+});
+
+test('explicit linear solve uses exact arithmetic and releases unused reservations without provider calls', async () => {
+  const actions = [], moderationCalls = [], memoryEvents = [];
+  let providerCalls = 0;
+  const route = harness(async () => { providerCalls++; throw Error('unexpected provider call'); }, {actions, moderationCalls, memoryEvents});
+  const cases = [
+    ['Solve 3x + 5 = 17.', 'x=4', 'correct', true],
+    ['Solve 3x + 5 = 17.', '3x=12', 'correct', false],
+    ['Solve 3x + 5 = 17.', '3x=22', 'incorrect', false],
+    ['Solve 3x + 5 = 17.', 'x=99', 'incorrect', false],
+    ['Solve for y: -3y + 2 = 4.', 'y=-2/3', 'correct', true],
+    ['Solve 2x=1.', 'x=0.5', 'correct', true],
+    ['Solve 2x=1.', '1/2=x', 'correct', true],
+    ['Solve 2x=1.', 'x=(1/2)', 'correct', true],
+    ['Solve 3x+5=17.', 'x=2+2', 'correct', true],
+    ['Solve 3x=1.', 'x=0.333', 'incorrect', false],
+    ['Solve 6x=2.', 'x=2/6', 'correct', true],
+    ['Solve 2x=1.', '-2x=-1', 'correct', false],
+    ['Solve 2x=1.', 'x=1/3', 'incorrect', false],
+  ];
+  for (const [currentProblem,message,verdict,completedProblem] of cases) {
+    actions.length=0;
+    const r = await route.POST(request({currentProblem,message,mode:'check_work'}));
+    assert.equal(r.status,200,currentProblem+' '+message);
+    const body = await r.json();
+    assert.deepEqual(body.answerEvaluation,{verdict,completedProblem},message);
+    assert.deepEqual(actions,['reserve','release']);
+    assert.equal(memoryEvents.at(-1).tutoringState,completedProblem?'COMPLETION':'GUIDED');
+    if(completedProblem) assert.match(body.message,/satisfies the original equation/);
+  }
+  assert.equal(providerCalls,0);
+  assert.deepEqual(moderationCalls,[]);
+});
+
+test('local grading does not bypass authentication, eligibility, budget or privacy safeguards', async () => {
+  let calls=0;
+  const model=async()=>{calls++;throw Error('unexpected provider call');};
+  const body={currentProblem:'Solve 2x=1.',message:'x=0.5',mode:'check_work'};
+  for(const [options,status] of [[{signedIn:false},401],[{eligible:false},403],[{reserveDecision:'budget_exceeded'},503]]) {
+    assert.equal((await harness(model,options).POST(request(body))).status,status);
+  }
+  assert.equal((await harness(model).POST(request({...body,message:'x=0.5 learner@example.com'}))).status,400);
+  assert.equal(calls,0);
+});
+
+test('nonlinear and non-explicit problems retain the metered solver', async () => {
+  let calls=0;const actions=[];
+  const route=harness(async()=>{calls++;return response({answerType:'equation',expected:'y=x^2'});},{actions});
+  const checked=await route.POST(request({currentProblem:'Find the equation of the parabola.',message:'y=x^2',mode:'check_work'}));
+  assert.equal(checked.status,200);
+  assert.equal((await checked.json()).answerEvaluation.verdict,'correct');
+  assert.equal(calls,1);
+  assert.deepEqual(actions,['reserve','dispatch','record','complete']);
+});
+
+test('explicit linear grader refuses ambiguous, non-linear, mixed-variable and unsupported notation', () => {
+  const cache = new Map();
+  function load(path) {
+    if(cache.has(path))return cache.get(path);
+    const out={};cache.set(path,out);
+    const js=ts.transpileModule(fs.readFileSync(path,'utf8'),{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}}).outputText;
+    new Function('exports','require',js)(out,id=>load(pathUtil.join(pathUtil.dirname(path),id+'.ts')));
+    return out;
+  }
+  const {gradeExplicitLinearSolve}=load('src/lib/equationGrading.ts');
+  for (const [problem,answer] of [
+    ['What is x if 2x=1?','x=1/2'],
+    ['Solve x^2=4.','x=2'],
+    ['Solve x+y=2.','x=1'],
+    ['Solve x+y-y=2.','x=2'],
+    ['Solve for y: 2x=1.','x=1/2'],
+    ['Solve 2x=1.\nSolve 3x=6.','x=1/2'],
+    ['Solve 2x=1.','x=1/0'],
+    ['Solve 2x=1.','x=0.5 or x=1'],
+    ['Solve 2x=1.','y=1/2'],
+    ['Solve 2x=1.','x=1/2 and y=2'],
+  ]) assert.equal(gradeExplicitLinearSolve(problem,answer),null,problem+' / '+answer);
 });

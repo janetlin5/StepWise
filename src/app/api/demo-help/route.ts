@@ -112,6 +112,7 @@ type AnswerEvaluation = {
   incorrectPieces: string[];
   confidence: number;
   nextAction: string;
+  completedProblem?: boolean;
 };
 
 type WorksheetProblem = {
@@ -833,7 +834,7 @@ export async function POST(request: Request) {
           mathSignNotes,
           conversationHistory,
         });
-        evaluatedCompletion = answerEvaluation.verdict === "correct" && /(?:^|[\s,;])(?:[a-z]\s*=\s*-?\d+(?:\.\d+)?(?:\s*\/\s*\d+)?)[.!]?\s*$/i.test(studentMessage);
+        evaluatedCompletion = answerEvaluation.verdict === "correct" && (answerEvaluation.completedProblem ?? /(?:^|[\s,;])(?:[a-z]\s*=\s*-?\d+(?:\.\d+)?(?:\s*\/\s*\d+)?)[.!]?\s*$/i.test(studentMessage));
         message = buildAnswerEvaluationMessage(answerEvaluation, {
           includeExplanation: asksForAnswerExplanation(studentMessage),
         });
@@ -1495,6 +1496,12 @@ function buildAnswerEvaluationMessage(
   );
 
   if (evaluation.verdict === "correct") {
+    if (evaluation.completedProblem === false) {
+      return `Yes — that step is correct.\n\n${explanation}\n\n${getShortNextAction(evaluation.nextAction, "Try the next step.")}`;
+    }
+    if (evaluation.completedProblem === true) {
+      return `Yes — that’s correct.\n\n${explanation}\n\n${nextAction}`;
+    }
     if (options.includeExplanation) {
       return `Yes — that’s correct.\n\n${explanation}\n\n${nextAction}`;
     }
