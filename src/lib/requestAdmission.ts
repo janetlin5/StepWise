@@ -4,6 +4,7 @@ import { createHmac, randomBytes } from "node:crypto";
 import { isIP } from "node:net";
 
 export const REQUEST_LIMITS = {
+  "transfer-check": { network: 60, account: 6, bytes: 8000 },
   "review-check": { network: 60, account: 6, bytes: 8000 },
   "mastery-progress": { network: 60, account: 12, bytes: 0 },
   "mastery-check": { network: 60, account: 6, bytes: 8000 },

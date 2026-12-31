@@ -45,7 +45,7 @@ function normalize(text: string) {
 /** A deliberately small parser: exact rational coefficients, x/y, degree <= 2.
  * No eval, variable denominators, roots, functions, or guessed OCR repairs.
  */
-function parseEquation(text: string): Poly {
+function parseSides(text: string): [Poly, Poly] {
   const s = normalize(text);
   if (s.length > 1000 || !/^[\s\d.xy+*/^()=\-]+$/.test(s)) throw Error("Unsupported notation");
   const tokens = s.match(/\d+(?:\.\d+)?|\.\d+|[xy+*/^()=\-]/g) ?? [];
@@ -103,9 +103,31 @@ function parseEquation(text: string): Poly {
   if (tokens[i++] !== '=') throw Error("Missing equals");
   const right = expression();
   if (i !== tokens.length) throw Error("Trailing input");
+  return [left, right];
+}
+
+function parseEquation(text: string): Poly {
+  const [left,right]=parseSides(text);
   const result = sum(left, right, true);
   if (!result.size || ![...result.keys()].some(k => k !== '0,0')) throw Error("No unique relation");
   return result;
+}
+
+/** Compare original quantities on each side, not merely a shared solution.
+ * Side order and commutative/repeated addition are accepted. Moving terms,
+ * scaling the whole equation or submitting x=answer is not model evidence.
+ */
+export function originalModelMatches(expected:string,submitted:string):boolean|null {
+  try {
+    const normalized=normalizeAnswerExpression(submitted).toLowerCase();
+    if(normalized.length>160||/y/.test(normalized))return null;
+    const [a,b]=parseSides(expected),[c,d]=parseSides(normalized);
+    if([c,d].some(side=>[...side.keys()].some(k=>!["0,0","1,0"].includes(k))))return null;
+    const same=(left:Poly,right:Poly)=>left.size===right.size&&[...left].every(([key,v])=>{
+      const w=right.get(key);return !!w&&v[0]===w[0]&&v[1]===w[1];
+    });
+    return same(a,c)&&same(b,d)||same(a,d)&&same(b,c);
+  }catch{return null;}
 }
 
 export function submittedEquation(text: string): string | null {

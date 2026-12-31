@@ -75,11 +75,36 @@ do $$ declare affected integer; begin
   if affected<>0 then raise exception 'review replay changed settlement'; end if;
   if exists(select 1 from public.learning_signals where id='f0000000-0000-5000-8000-000000000075' and (metadata ? 'questions' or metadata ? 'answers' or metadata ? 'attempt')) then raise exception 'terminal review retained transient data'; end if;
 end $$;
+-- Applied contextual evidence uses the same owner FK and one terminal CAS.
+insert into public.learning_signals(id,user_id,session_id,signal_type,metadata,created_at) values
+ ('f0000000-0000-5000-8000-000000000076','a0000000-0000-4000-8000-000000000071','e0000000-0000-4000-8000-000000000073','independent_linear_transfer_pending_v1','{"version":"linear-transfer-v1","attempt":"old","variant":123}','2026-12-31T00:00:00Z');
+do $$ declare affected integer; begin
+  begin
+    insert into public.learning_signals(id,user_id,session_id,signal_type) values
+    ('f0000000-0000-5000-8000-000000000077','a0000000-0000-4000-8000-000000000072','e0000000-0000-4000-8000-000000000073','independent_linear_transfer_pending_v1');
+    raise exception 'cross-owner transfer accepted';
+  exception when foreign_key_violation then null; end;
+  update public.learning_signals set metadata='{"version":"linear-transfer-v1","attempt":"new","variant":456}',created_at='2026-12-31T01:00:00Z'
+    where id='f0000000-0000-5000-8000-000000000076' and user_id='a0000000-0000-4000-8000-000000000071' and session_id='e0000000-0000-4000-8000-000000000073' and signal_type='independent_linear_transfer_pending_v1' and metadata->>'attempt'='old' and created_at='2026-12-31T00:00:00Z';
+  get diagnostics affected=row_count;
+  if affected<>1 then raise exception 'applied renewal failed'; end if;
+  update public.learning_signals set signal_type='independent_linear_transfer_settled_v1' where id='f0000000-0000-5000-8000-000000000076' and signal_type='independent_linear_transfer_pending_v1' and metadata->>'attempt'='old';
+  get diagnostics affected=row_count;
+  if affected<>0 then raise exception 'stale applied attempt settled'; end if;
+  update public.learning_signals set signal_type='independent_linear_transfer_settled_v1',metadata='{"version":"linear-transfer-v1","variant":456,"results":[{"modelCorrect":true,"answerCorrect":false},{"modelCorrect":false,"answerCorrect":true}]}'
+    where id='f0000000-0000-5000-8000-000000000076' and user_id='a0000000-0000-4000-8000-000000000071' and session_id='e0000000-0000-4000-8000-000000000073' and signal_type='independent_linear_transfer_pending_v1' and metadata->>'attempt'='new' and created_at='2026-12-31T01:00:00Z';
+  get diagnostics affected=row_count;
+  if affected<>1 then raise exception 'applied settlement failed'; end if;
+  update public.learning_signals set metadata='{}' where id='f0000000-0000-5000-8000-000000000076' and signal_type='independent_linear_transfer_pending_v1' and metadata->>'attempt'='new';
+  get diagnostics affected=row_count;
+  if affected<>0 then raise exception 'applied replay modified terminal evidence'; end if;
+  if exists(select 1 from public.learning_signals where id='f0000000-0000-5000-8000-000000000076' and (metadata ? 'questions' or metadata ? 'answers' or metadata ? 'responses' or metadata ? 'attempt')) then raise exception 'applied result retained transient inputs'; end if;
+end $$;
 reset role;
 set local role authenticated;
 select set_config('request.jwt.claim.sub','a0000000-0000-4000-8000-000000000072',true);
 do $$ begin
-  if exists(select 1 from public.learning_signals where id in ('f0000000-0000-5000-8000-000000000071','f0000000-0000-5000-8000-000000000073','f0000000-0000-5000-8000-000000000075')) then raise exception 'cross-owner read'; end if;
+  if exists(select 1 from public.learning_signals where id in ('f0000000-0000-5000-8000-000000000071','f0000000-0000-5000-8000-000000000073','f0000000-0000-5000-8000-000000000075','f0000000-0000-5000-8000-000000000076')) then raise exception 'cross-owner read'; end if;
 end $$;
 reset role;
 rollback;

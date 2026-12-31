@@ -6,7 +6,9 @@ import { containsDirectIdentifier, hasExplicitDistress, tutorRequestNotice, PRIV
 import { CHECK_VERSION, EVIDENCE_VERSION, equationFamily, CHECK_TYPES, CHECK_PENDING, CHECK_PASSED, CHECK_REVIEW, CHECK_TTL_MS, checkpointId, sourceFingerprint, eligibleSource, generateIndependentQuestions, scoreIndependentQuestions } from "@/lib/independentCheck";
 
 import { observedReviewError } from "@/lib/reviewCheck";
-import { readMasteryProgress } from "@/lib/masteryEvidence";
+import { eligibleTransferAnchor } from "@/lib/transferCheck";
+import { readTransferSummary } from "@/lib/transferState";
+import { readMasteryState,readMasteryProgress } from "@/lib/masteryEvidence";
 
 export const dynamic = "force-dynamic";
 const uuid=/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -114,7 +116,9 @@ export async function GET(request:Request) {
     if(!await getTutorEligibility(token))return json({message:"Tutoring access is not currently approved."},403);
     const limited=admitVerifiedAccount("mastery-progress",user.id);if(limited)return limited;
     if(!process.env.SUPABASE_SERVICE_ROLE_KEY)return unavailable();
-    const progress=await readMasteryProgress(createSupabaseServerClient(token),user.id);
-    return progress?json(progress):unavailable();
+    const db=createSupabaseServerClient(token),state=await readMasteryState(db,user.id);
+    if(!state)return unavailable();
+    const transfer=await readTransferSummary(db,user.id,eligibleTransferAnchor(state.anchors));
+    return json({...state.progress,transfer});
   }catch{return unavailable();}
 }

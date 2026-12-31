@@ -2,6 +2,7 @@
 import { CHECK_PASSED, CHECK_REVIEW, CHECK_VERSION, EVIDENCE_VERSION, CHECK_TTL_MS, checkpointId, type EquationFamily, type CheckDifficulty } from "./independentCheck";
 import { REVIEW_VERSION, REVIEW_PASSED, REVIEW_RETRY, reviewId, isErrorPattern, ERROR_LABELS, type ErrorPattern } from "./reviewCheck";
 import { recommendPractice, type PracticeRecommendation } from "./practicePath";
+import type { TransferSummary } from "./transferCheck";
 import type { SupabaseClient } from "@supabase/supabase-js";
 
 const DAY = 86_400_000;
@@ -20,7 +21,7 @@ export type FamilyProgress = {
   reviewDue:boolean; daysUntilReview:number|null; reviewKind:"retention"|"recovery"|null;
   reviewFocus:string|null; lastReview:"passed"|"recovery_passed"|"practice_needed"|null;
 };
-export type MasteryProgress = { families: FamilyProgress[]; legacyChecks: number; recommendation: PracticeRecommendation|null };
+export type MasteryProgress = { families: FamilyProgress[]; legacyChecks: number; recommendation: PracticeRecommendation|null; transfer?:TransferSummary };
 export type EvidenceRow = { id: string; session_id: string|null; signal_type: string; created_at: string; metadata: unknown };
 export type ReviewAnchor={id:string;sessionId:string;family:EquationFamily;dueAt:number;kind:"retention"|"recovery";focus?:ErrorPattern};
 const isFamily = (v:unknown):v is EquationFamily => FAMILIES.includes(v as EquationFamily);

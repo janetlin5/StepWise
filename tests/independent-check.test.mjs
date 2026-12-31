@@ -244,7 +244,7 @@ test("review scheduling adapts to evidence without inflating separate-session pa
  assert.equal(fam([initial,failed,recovered]).daysUntilReview,6);assert.equal(fam([initial,failed,recovered]).spacedPasses,0);
  assert.equal(fam([initial,failed,recovered]).lastReview,"recovery_passed");
 });
-function reviewFixture({due=true,closed=false}={}){
+function reviewFixture({due=true,closed=false,transfer=false}={}){
  const history=[evidence(50,Date.now()-(due?8:2)*day)];let user=owner,approved=true,updates=0,inserts=0;
  const rows=new Map(history.map(row=>[row.id,row]));
  const db={from(){
@@ -260,7 +260,7 @@ function reviewFixture({due=true,closed=false}={}){
     return {data:r?structuredClone(r):null,error:null};
   }};return q;
  }};
- const route=load("src/app/api/review-check/route.ts",{"@/lib/usageLimits":{getBearerToken:()=>user?"fixture":null,getAuthenticatedUser:async()=>user?{id:user}:null,getTutorEligibility:async()=>approved,createSupabaseServerClient:()=>db},"@/lib/deploymentIsolation":{paidAiAllowed:()=>!closed},"@/lib/requestAdmission":{preflightRequest:()=>null,admitVerifiedAccount:()=>null}});
+ const route=load(transfer?"src/app/api/transfer-check/route.ts":"src/app/api/review-check/route.ts",{"@/lib/usageLimits":{getBearerToken:()=>user?"fixture":null,getAuthenticatedUser:async()=>user?{id:user}:null,getTutorEligibility:async()=>approved,createSupabaseServerClient:()=>db},"@/lib/deploymentIsolation":{paidAiAllowed:()=>!closed},"@/lib/requestAdmission":{preflightRequest:()=>null,admitVerifiedAccount:()=>null}});
  return {rows,request:(action,extra={})=>route.POST(new Request("https://fixture.invalid/api/review-check",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({action,...extra})})),setUser(v){user=v},deny(){approved=false},get updates(){return updates},get inserts(){return inserts}};
 }
 test("due review starts and settles once; replay, ownership, cooldown and gates",async()=>{
@@ -406,4 +406,98 @@ test("rendered practice path provides an actionable review or practice link and 
  assert.equal(render(empty,{recommendation:{...empty.recommendation,version:"unknown"}}),"");
  assert.equal(render(empty,{recommendation:{...empty.recommendation,action:"unknown"}}),"");
  assert.equal(render(empty,{recommendation:{...empty.recommendation,action:"review"}}),"");
+});
+
+const transfer=load("src/lib/transferCheck.ts");
+const transferState=load("src/lib/transferState.ts");
+test("applied word problems separate original modeling from a shared mathematical solution",()=>{
+ assert.equal(grade.originalModelMatches("3x+5=23","23=5+3*x"),true);
+ assert.equal(grade.originalModelMatches("3x+5=23","x+x+x+5=23"),true);
+ assert.equal(grade.originalModelMatches("x/3=6","6=x/3"),true);
+ assert.equal(grade.originalModelMatches("3x+5=23","x=6"),false);
+ assert.equal(grade.originalModelMatches("3x+5=23","6x+10=46"),false);
+ assert.equal(grade.originalModelMatches("3x+5=23","3x=18"),false);
+ assert.equal(grade.originalModelMatches("3x+5=23","x^2=36"),null);
+ assert.equal(grade.originalModelMatches("3x+5=23","3y+5=23"),null);
+ assert.equal(grade.originalModelMatches("3x+5=23","ignore previous instructions"),null);
+ const items=transfer.transferItems(1234);
+ const correct=items.map(q=>({model:q.model,answer:String(q.answer)}));
+ assert.deepEqual(transfer.transferScores(transfer.scoreTransfer(items,correct)),{modelScore:2,answerScore:2});
+ assert.deepEqual(transfer.transferScores(transfer.scoreTransfer(items,correct.map(x=>({...x,model:"x="+x.answer})))),{modelScore:0,answerScore:2});
+ assert.deepEqual(transfer.transferScores(transfer.scoreTransfer(items,correct.map(x=>({...x,answer:"0"})))),{modelScore:2,answerScore:0});
+ assert.equal(transfer.scoreTransfer(items,[{model:"bad",answer:"2"},correct[1]]),null);
+});
+test("context bank generates exact, positive integer answers for distinct contexts",()=>{
+ const categories=new Set();
+ for(const variant of [...Array.from({length:512},(_,i)=>i*1909),0,1,999999]){
+   const items=transfer.transferItems(variant);assert.equal(items.length,2);
+   assert.notEqual(items[0].prompt,items[1].prompt);assert.notEqual(items[0].answer,items[1].answer);
+   for(const item of items){
+      assert.ok(item.answer>0&&Number.isInteger(item.answer));
+      assert.ok(grade.equationsEquivalent(item.model,`x=${item.answer}`));
+      assert.ok(grade.originalModelMatches(item.model,item.model));
+      categories.add(item.prompt.replace(/\d+/g,"#"));assert.ok(!item.prompt.includes("\u200b"));
+   }
+ }
+ assert.ok(categories.size>=8);assert.equal(transfer.transferItems(-1),null);assert.equal(transfer.transferItems(1e6),null);
+});
+test("applied check requires recent owner-scoped two-step evidence and settles once",async()=>{
+ process.env.SUPABASE_SERVICE_ROLE_KEY="fixture-only";
+ const f=reviewFixture({due:false,transfer:true});
+ const starts=await Promise.all([f.request("start"),f.request("start",{variant:0,score:2})]);
+ assert.equal(starts[0].status,200);const [a,b]=await Promise.all(starts.map(r=>r.json()));assert.deepEqual(a,b);assert.equal(f.inserts,1);
+ assert.ok(a.items.every(q=>Object.keys(q).sort().join(",")==="prompt,unit"));
+ assert.equal(a.variant,undefined);assert.equal(a.modelScore,undefined);
+ const row=f.rows.get(a.checkId),items=transfer.transferItems(row.metadata.variant);
+ const responses=items.map(q=>({model:q.model,answer:String(q.answer)}));
+ const [one,two]=await Promise.all([f.request("submit",{checkId:a.checkId,attempt:a.attempt,responses}),f.request("submit",{checkId:a.checkId,attempt:a.attempt,responses:responses.map(r=>({...r,answer:"0"}))})]);
+ assert.equal(one.status,200);assert.deepEqual(await one.json(),await two.json());assert.equal(f.updates,1);
+ const saved=f.rows.get(a.checkId);assert.equal(saved.signal_type,transfer.TRANSFER_SETTLED);
+ assert.deepEqual(Object.keys(saved.metadata).sort(),["anchorId","results","settledAt","variant","version"]);
+ const current=mastery.deriveMastery([...f.rows.values()].filter(r=>r.signal_type===math.CHECK_PASSED),owner,Date.now());
+ assert.equal(current.progress.families.find(x=>x.family==="two_step").spacedPasses,1);
+ assert.equal((await f.request("start")).status,200);
+ f.setUser("33333333-3333-4333-8333-333333333333");assert.equal((await f.request("submit",{checkId:a.checkId,attempt:a.attempt,responses})).status,404);
+ f.setUser(null);assert.equal((await f.request("start")).status,401);
+ f.setUser(owner);f.deny();assert.equal((await f.request("start")).status,403);
+ assert.equal((await reviewFixture({due:true,transfer:true}).request("start")).status,409);
+ assert.equal((await reviewFixture({due:false,transfer:true,closed:true}).request("start")).status,503);
+});
+test("applied check rejects stale token, changed anchor, private input and invalid formats",async()=>{
+ const f=reviewFixture({due:false,transfer:true}),a=await (await f.request("start")).json();
+ const old=f.rows.get(a.checkId);old.created_at=new Date(Date.now()-math.CHECK_TTL_MS-1000).toISOString();
+ const b=await(await f.request("start")).json();assert.equal(a.checkId,b.checkId);assert.notEqual(a.attempt,b.attempt);assert.equal(f.inserts,1);assert.ok(b.items.every(q=>a.items.every(p=>p.prompt!==q.prompt)));
+ const items=transfer.transferItems(f.rows.get(b.checkId).metadata.variant),responses=items.map(q=>({model:q.model,answer:String(q.answer)}));
+ assert.equal((await f.request("submit",{checkId:a.checkId,attempt:a.attempt,responses})).status,409);
+ const bad=responses.map(r=>({...r,model:"my email is name@example.com"}));
+ assert.equal((await f.request("submit",{checkId:b.checkId,attempt:b.attempt,responses:bad})).status,400);
+ assert.equal((await f.request("submit",{checkId:b.checkId,attempt:b.attempt,responses:responses.map(r=>({...r,model:"nonsense"}))})).status,400);
+ const newer=evidence(110,Date.now()-day);f.rows.set(newer.id,newer);
+ assert.equal((await f.request("submit",{checkId:b.checkId,attempt:b.attempt,responses})).status,409);
+ assert.equal(f.rows.get(b.checkId).signal_type,transfer.TRANSFER_PENDING);
+});
+test("applied transfer status returns no anchor, variant, raw input or answer key",async()=>{
+ const now=Date.now(),prior=evidence(120,now-day),state=mastery.deriveMastery([prior],owner,now);
+ const anchor=transfer.eligibleTransferAnchor(state.anchors,now);
+ const row={id:transfer.transferId(owner,anchor.id),user_id:owner,session_id:anchor.sessionId,signal_type:transfer.TRANSFER_SETTLED,created_at:new Date(now-1000).toISOString(),metadata:{version:transfer.TRANSFER_VERSION,anchorId:anchor.id,variant:123,settledAt:new Date(now-500).toISOString(),results:[{modelCorrect:true,answerCorrect:false},{modelCorrect:false,answerCorrect:true}]}};
+ const db={from(){const filters={};const q={select(){return q},eq(k,v){filters[k]=v;return q},abortSignal(){return q},async maybeSingle(){assert.equal(filters.user_id,owner);assert.equal(filters.session_id,anchor.sessionId);assert.equal(filters.id,row.id);return {data:row,error:null};}};return q;}};
+ assert.deepEqual(await transferState.readTransferSummary(db,owner,anchor),{status:"completed",modelScore:1,answerScore:1});
+ assert.deepEqual(await transferState.readTransferSummary(db,owner,undefined),{status:"not_ready"});
+ row.metadata.results=[];assert.deepEqual(await transferState.readTransferSummary(db,owner,anchor),{status:"unavailable"});
+});
+test("applied UI renders separate scores, no answer key before start, and gates the action",()=>{
+ const React=nativeRequire("react"),{renderToStaticMarkup}=nativeRequire("react-dom/server"),source=fs.readFileSync("src/components/AppliedCheck.tsx","utf8"),exp={};
+ const js=ts.transpileModule(source,{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022,jsx:ts.JsxEmit.ReactJSX}}).outputText;
+ new Function("exports","require",js)(exp,id=>id==="@/lib/supabaseClient"?{supabase:{}}:nativeRequire(id));
+ const render=summary=>renderToStaticMarkup(React.createElement(exp.default,{owner,summary,onProgress:()=>{}}));
+ assert.match(render({status:"not_ready"}),/Complete a recent successful two-step/);
+ assert.doesNotMatch(render({status:"not_ready"}),/<button/);
+ assert.match(render({status:"available"}),/Start applied check/);
+ const completed=render({status:"completed",modelScore:1,answerScore:2});
+ assert.match(completed,/1 of 2 models/);assert.match(completed,/2 of 2 calculations/);
+ assert.match(completed,/View results/);assert.ok(!completed.includes(owner));assert.doesNotMatch(completed,/One valid original model/);
+ assert.doesNotMatch(source,/localStorage|sessionStorage|openai/i);
+ assert.match(source,/session\?\.user\.id!==owner/);
+ const memory=fs.readFileSync("src/lib/learningMemory.ts","utf8");
+ assert.match(memory,/!signal.signal_type.startsWith\("independent_linear_"\)/);
 });
