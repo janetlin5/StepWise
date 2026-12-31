@@ -72,6 +72,7 @@ type TutorHelpResponse = {
   safetyNotice?: boolean;
   activeWorksheetProblem?: string;
   currentProblem?: string;
+  independentCheckAvailable?: boolean;
   remediationOffer?: { focus: string; sourceProblem: string };
   targetedPractice?: boolean;
   answerEvaluation?: { verdict: "correct" | "partially_correct" | "incorrect" | "ambiguous"; completedProblem: boolean };
@@ -831,6 +832,9 @@ function AccountTutor({ expectedUserId }: { expectedUserId: string }) {
   const [attemptCount, setAttemptCount] = useState(0);
   const [incorrectAttempts, setIncorrectAttempts] = useState(0);
   const [verifiedProblemComplete, setVerifiedProblemComplete] = useState(false);
+  const [independentCheck, setIndependentCheck] = useState<{ sessionId: string; source: string; status: "offer" | "pending" | "passed" | "review" | "expired"; questions?: string[]; score?: number } | null>(null);
+  const [checkAnswers, setCheckAnswers] = useState(["",""]);
+  const [checkNotice, setCheckNotice] = useState("");
   // Only hold the latest turn's optional practice action in component memory.
   const [remediationOffer, setRemediationOffer] = useState<{ focus: string; sourceProblem: string; sourceAttempt: string; sessionId: string } | null>(null);
   const [learningProfile, setLearningProfile] = useState<LearningProfile>(
@@ -1426,6 +1430,9 @@ function AccountTutor({ expectedUserId }: { expectedUserId: string }) {
       }));
 
       setRemediationOffer(null);
+      setIndependentCheck(null);
+      setCheckAnswers(["",""]);
+      setCheckNotice("");
       setVerifiedProblemComplete(false);
       setSessionId(data.session.id);
       const restoredProblem =
@@ -1473,6 +1480,9 @@ function AccountTutor({ expectedUserId }: { expectedUserId: string }) {
 
   function startNewConversation() {
     setRemediationOffer(null);
+      setIndependentCheck(null);
+      setCheckAnswers(["",""]);
+      setCheckNotice("");
     try { clearAnonymousTranscript(window.sessionStorage); } catch { /* Storage unavailable. */ }
     setSessionId(crypto.randomUUID());
     setVerifiedProblemComplete(false);
@@ -1994,6 +2004,9 @@ function AccountTutor({ expectedUserId }: { expectedUserId: string }) {
 
   async function handleUploadedFile(file: File) {
     setRemediationOffer(null);
+      setIndependentCheck(null);
+      setCheckAnswers(["",""]);
+      setCheckNotice("");
     if (!canUseDemo() || isThinking || isTutorRequestPending || isExtracting) return;
 
     setUploadedFile(file);
@@ -2260,6 +2273,9 @@ function AccountTutor({ expectedUserId }: { expectedUserId: string }) {
 
   function handleFileInput(event: ChangeEvent<HTMLInputElement>) {
     setRemediationOffer(null);
+      setIndependentCheck(null);
+      setCheckAnswers(["",""]);
+      setCheckNotice("");
     const file = event.target.files?.[0];
 
     if (file) {
@@ -2306,6 +2322,31 @@ function AccountTutor({ expectedUserId }: { expectedUserId: string }) {
     ].join("|");
   }
 
+  async function requestIndependentCheck(action: "start" | "submit") {
+    if (!independentCheck || independentCheck.sessionId !== sessionId || independentCheck.source !== currentProblem.trim() ||
+        tutorRequestLock.current || !accessReady || !isLoggedIn) return;
+    const context = independentCheck;
+    tutorRequestLock.current = true;
+    setIsTutorRequestPending(true);
+    setCheckNotice("");
+    try {
+      const headers = await getAuthHeaders();
+      const response = await fetchWithTimeout("/api/mastery-check", {
+        method:"POST",headers:{"Content-Type":"application/json",...headers},
+        body:JSON.stringify({action,sessionId:context.sessionId,...(action==="submit"?{answers:checkAnswers}:{})})
+      },"The independent check took too long. Please retry.");
+      const data = await response.json();
+      if (!response.ok || data.safetyNotice) throw new Error(data.message || "The check could not be completed.");
+      if (!["pending","passed","review","expired"].includes(data.status)) throw new Error("Unexpected checkpoint response.");
+      setIndependentCheck({...context,status:data.status,questions:data.questions,score:data.score});
+      if (data.status!=="pending") setCheckAnswers(["",""]);
+    } catch(error) {
+      setCheckNotice(getFriendlyClientError(error,"The independent check was unavailable. Try again."));
+    } finally {
+      tutorRequestLock.current=false;setIsTutorRequestPending(false);
+    }
+  }
+
   async function requestTutorHelp(
     mode: HelpMode,
     studentMessage: string,
@@ -2331,6 +2372,9 @@ function AccountTutor({ expectedUserId }: { expectedUserId: string }) {
 
     tutorRequestLock.current = true;
     setRemediationOffer(null);
+    setIndependentCheck(null);
+    setCheckAnswers(["",""]);
+    setCheckNotice("");
     setInterruptedRequest(null);
     setIsTutorRequestPending(true);
     let streamedMessageId: number | null = null;
@@ -2463,6 +2507,9 @@ function AccountTutor({ expectedUserId }: { expectedUserId: string }) {
       }
       if (data.answerEvaluation) {
         setVerifiedProblemComplete(data.answerEvaluation.completedProblem);
+        if (data.independentCheckAvailable && data.answerEvaluation.completedProblem) {
+          setIndependentCheck({sessionId:data.sessionId??sessionId,source:effectiveCurrentProblem,status:"offer"});
+        }
         if (data.answerEvaluation.verdict === "incorrect" && data.remediationOffer &&
             data.remediationOffer.sourceProblem === effectiveCurrentProblem && !activeWorksheetContext) {
           setRemediationOffer({ ...data.remediationOffer, sourceAttempt: studentMessage, sessionId: data.sessionId ?? sessionId });
@@ -3277,6 +3324,29 @@ function AccountTutor({ expectedUserId }: { expectedUserId: string }) {
                         ))}
                       </div>
                     </div>
+                  )}
+
+                  {independentCheck && independentCheck.sessionId===sessionId && independentCheck.source===currentProblem.trim() && !activeWorksheetContext && !uploadedFile && (
+                    <section className="rounded-2xl border border-cyan-200 bg-white p-4 text-sm text-slate-700" aria-label="Independent practice check">
+                      <p className="font-semibold text-slate-900">Independent practice check</p>
+                      {independentCheck.status==="offer" && <>
+                        <p className="mt-1">Try two fresh equations without hints to check your understanding. This is optional.</p>
+                        <button type="button" disabled={isTutorRequestPending||isThinking||isLoadingHistory} onClick={()=>void requestIndependentCheck("start")} className="mt-3 rounded-full bg-cyan-700 px-4 py-2 font-semibold text-white disabled:opacity-50">Start independent check</button>
+                      </>}
+                      {independentCheck.status==="pending" && <>
+                        <p className="mt-1">Enter both final equations without tutor help. You have one scored submission.</p>
+                        {independentCheck.questions?.map((question,index)=><label key={index} className="mt-3 block">
+                          <span className="block font-medium">{question}</span>
+                          <input value={checkAnswers[index]} maxLength={200} disabled={isTutorRequestPending} onChange={event=>setCheckAnswers(current=>current.map((answer,i)=>i===index?event.target.value:answer))}
+                            className="mt-1 w-full rounded-xl border border-slate-200 p-2" placeholder="Enter your equation answer" />
+                        </label>)}
+                        <button type="button" disabled={isTutorRequestPending||checkAnswers.some(answer=>!answer.trim())} onClick={()=>void requestIndependentCheck("submit")} className="mt-3 rounded-full bg-cyan-700 px-4 py-2 font-semibold text-white disabled:opacity-50">Submit both answers</button>
+                      </>}
+                      {(independentCheck.status==="passed"||independentCheck.status==="review") && <p role="status" className="mt-2">{independentCheck.score}/2 correct. {independentCheck.status==="passed"?"You demonstrated understanding on this check. Keep practicing to build lasting mastery.":"Keep practicing this skill; one check does not define your ability."}</p>}
+                      {independentCheck.status==="expired" && <p role="status" className="mt-2">This check expired. You can keep practicing.</p>}
+                      {checkNotice && <p role="alert" className="mt-2 text-amber-800">{checkNotice}</p>}
+                      <button type="button" disabled={isTutorRequestPending} onClick={()=>{setIndependentCheck(null);setCheckAnswers(["",""]);setCheckNotice("");}} className="ml-2 rounded-full px-3 py-2 text-slate-600 disabled:opacity-50">Return to tutoring</button>
+                    </section>
                   )}
 
                   {remediationOffer && remediationOffer.sessionId === sessionId &&

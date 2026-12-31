@@ -224,6 +224,7 @@ export async function retrieveLearningMemory({
     )
     .slice(0, 3);
   const relevantSignals = (recentSignals ?? [])
+    .filter(signal => !signal.signal_type.startsWith("independent_linear_"))
     .filter((signal) =>
       isRelevantMemory(
         keywords,
@@ -569,15 +570,8 @@ function buildSafeMemorySummary(
     ],
     6
   );
-  const masteredConcepts = completed
-    ? uniqueLimited(
-        [
-          ...skills.slice(0, 3),
-          ...(input.profile.strongSkills ?? []),
-        ],
-        5
-      )
-    : [];
+  // Ordinary completion is not independent mastery evidence.
+  const masteredConcepts: string[] = [];
   const hintDependency = input.profile.hintUsageFrequency ?? "low";
   const confidenceEstimate = confidenceScore(input.profile);
   const subtopic = skills[0] || input.profile.problemHistory?.[0]?.subtopic || topic;
@@ -698,21 +692,6 @@ function buildLearningSignals(
       user_id: input.userId,
       session_id: sessionId,
       signal_type: "low_confidence",
-      topic,
-      skill: skills[0] ?? null,
-      confidence,
-      metadata: baseMetadata,
-    });
-  }
-
-  if (
-    input.profile.reasoningQuality === "strong" ||
-    (completed && input.profile.hintUsageFrequency === "low")
-  ) {
-    signals.push({
-      user_id: input.userId,
-      session_id: sessionId,
-      signal_type: "strong_reasoning",
       topic,
       skill: skills[0] ?? null,
       confidence,

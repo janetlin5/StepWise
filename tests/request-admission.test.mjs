@@ -73,6 +73,7 @@ test('all guarded routes run admission before reading bodies, auth or provider w
 
 test('approved account limits are exact while network and body ceilings remain unchanged',()=>{
  assert.deepEqual(api.REQUEST_LIMITS,{
+  'mastery-check':{network:60,account:6,bytes:8000},
   'demo-help':{network:120,account:15,bytes:256000},
   'analyze-homework':{network:60,account:5,bytes:4400000},
   'assignments':{network:180,account:20,bytes:48000},

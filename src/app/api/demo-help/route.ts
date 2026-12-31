@@ -5,6 +5,7 @@ import { paidAiAllowed } from "@/lib/deploymentIsolation";
 import { AtomicUsageError, prepareAtomicUsage, type AtomicUsageScope } from "@/lib/atomicUsage";
 import { authorizeSession } from "@/lib/sessionOwnership";
 import { ApiInputError, readJsonObject, requireTextWithinLimit, validateLearningProfile, sanitizeTutoringSignals } from "@/lib/apiSecurity";
+import { eligibleSource } from "@/lib/independentCheck";
 import { createTargetedLinearPractice, evaluateEquationAnswer } from "@/lib/equationGrading";
 import type { LinearErrorPattern } from "@/lib/coordinateGrading";
 import { evaluateCoordinateAnswer, isCoordinateCheck } from "@/lib/coordinateGrading";
@@ -881,11 +882,12 @@ export async function POST(request: Request) {
       // Preserve the evaluated answer even if saving fails, as on the
       // original JSON path. Streaming reports save failures separately.
       await usageScope.finish();
-      await persistTutorResponse(message).catch(() => {});
+      const responseSaved = await persistTutorResponse(message).then(() => true, () => false);
       const offer = answerEvaluation?.observedError && !worksheetContext
         ? createTargetedLinearPractice(problem, studentMessage) : null;
       const answerResponseBody = {
         message,
+        independentCheckAvailable: responseSaved && evaluatedCompletion && !worksheetContext && eligibleSource(problem, studentMessage) ? true : undefined,
         remediationOffer: offer ? { focus: offer.focus, sourceProblem: problem } : undefined,
         answerEvaluation: answerEvaluation ? { verdict: answerEvaluation.verdict, completedProblem: evaluatedCompletion } : undefined,
         activeWorksheetProblem,

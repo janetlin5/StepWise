@@ -160,7 +160,6 @@ export function updateLearningProfile(
     );
   // Completion is supplied by the evaluated outcome, never by a claim in the prompt.
   const completedProblem = update.completedProblem === true;
-  const verifiedCorrect = update.answerVerdict === "correct";
   const currentText = [
     update.problemText,
     update.uploadedContext,
@@ -172,10 +171,6 @@ export function updateLearningProfile(
   const conceptSignals = detectConceptSignals(currentText);
   // Topic vocabulary is exposure, not evidence of a misconception. Preserve
   // historical labels; do not infer new ones from prompts or tutor text.
-  const nextStrongSkills =
-    completedProblem || (!repeatedHelpSignals && verifiedCorrect)
-      ? uniqueLimited([...skills.slice(0, 2), ...profile.strongSkills], 5)
-      : profile.strongSkills;
   const nextPacingPreference = repeatedHelpSignals
     ? "slow"
     : profile.confidenceLevel === "confident" || completedProblem
@@ -183,21 +178,10 @@ export function updateLearningProfile(
       : profile.pacingPreference;
   const nextReasoningQuality = repeatedHelpSignals
     ? "emerging"
-    : completedProblem || verifiedCorrect
-      ? "strong"
-      : profile.reasoningQuality;
+    : profile.reasoningQuality;
   const nextIndependenceLevel = repeatedHelpSignals
     ? "supported"
-    : completedProblem && (update.hintRequests ?? 0) <= 1
-      ? "mostly_independent"
-      : profile.independenceLevel;
-  const nextSkillMastery = updateSkillMastery({
-    currentMastery: profile.skillMastery,
-    skills,
-    repeatedHelpSignals,
-    completedProblem,
-    timestamp: new Date().toISOString(),
-  });
+    : profile.independenceLevel;
   const nextProblemHistory = updateProblemHistory({
     profile,
     update,
@@ -239,7 +223,6 @@ export function updateLearningProfile(
       [...skills, ...conceptSignals, ...profile.recentConcepts],
       8
     ),
-    strongSkills: nextStrongSkills,
     conceptsNeedingReinforcement: repeatedHelpSignals
       ? uniqueLimited(
           [
@@ -253,7 +236,6 @@ export function updateLearningProfile(
       ? uniqueLimited([...update.mistakePatterns, ...profile.recurringMistakes], 5)
       : profile.recurringMistakes,
     problemHistory: nextProblemHistory,
-    skillMastery: nextSkillMastery,
     independenceLevel: nextIndependenceLevel,
     recentRecommendations: update.recommendation
       ? uniqueLimited([update.recommendation, ...profile.recentRecommendations], 4)
@@ -297,49 +279,6 @@ export function updateLearningProfile(
 
 function uniqueLimited(items: string[], limit: number) {
   return Array.from(new Set(items.filter(Boolean))).slice(0, limit);
-}
-
-function updateSkillMastery({
-  currentMastery,
-  skills,
-  repeatedHelpSignals,
-  completedProblem,
-  timestamp,
-}: {
-  currentMastery: SkillMastery[];
-  skills: string[];
-  repeatedHelpSignals: boolean;
-  completedProblem: boolean;
-  timestamp: string;
-}) {
-  const masteryMap = new Map(
-    currentMastery.map((skillMemory) => [skillMemory.skill, skillMemory])
-  );
-
-  skills.forEach((skill) => {
-    const current = masteryMap.get(skill);
-    const evidenceCount = (current?.evidenceCount ?? 0) + 1;
-    const level = repeatedHelpSignals
-      ? evidenceCount >= 3
-        ? "building"
-        : "emerging"
-      : completedProblem
-        ? evidenceCount >= 3
-          ? "strong"
-          : "steady"
-        : current?.level ?? "building";
-
-    masteryMap.set(skill, {
-      skill,
-      level,
-      evidenceCount,
-      lastPracticedAt: timestamp,
-    });
-  });
-
-  return Array.from(masteryMap.values())
-    .sort((a, b) => b.lastPracticedAt.localeCompare(a.lastPracticedAt))
-    .slice(0, 12);
 }
 
 function updateProblemHistory({
@@ -427,8 +366,8 @@ function updateProblemHistory({
         )
       : baseProblem.finalSolutionPath,
     interactionHistory: nextInteractions.slice(-16),
-    solvedIndependently:
-      completedProblem && !repeatedHelpSignals && (update.hintRequests ?? 0) <= 1,
+    // Ordinary tutor completion cannot demonstrate independent performance.
+    solvedIndependently: baseProblem.solvedIndependently,
     hintsUsed: Math.max(baseProblem.hintsUsed, update.hintRequests ?? 0),
     mistakesMade: uniqueLimited(
       [...(update.mistakePatterns ?? []), ...baseProblem.mistakesMade],

@@ -94,6 +94,7 @@ jobs:
             fi
             psql -X -v ON_ERROR_STOP=1 -d "$db" -f supabase/migrations/20261226215118_stepwise_1b6g_fk_access_paths.sql
             psql -X -v ON_ERROR_STOP=1 -d "$db" -f supabase/tests/restricted_table_regression.sql
+            psql -X -v ON_ERROR_STOP=1 -d "$db" -f supabase/tests/independent_check_regression.sql
             psql -X -v ON_ERROR_STOP=1 -d "$db" -f supabase/tests/incident_recovery_regression.sql
             pg_dump --schema-only --no-owner --schema=public --schema=stepwise_private --schema=stepwise_usage --schema=stepwise_auth --schema=auth "$db" | sed '/^\\restrict /d; /^\\unrestrict /d' > "$db.sql"
           done

@@ -187,6 +187,7 @@ test('explicit linear solve uses exact arithmetic and releases unused reservatio
     assert.equal(r.status,200,currentProblem+' '+message);
     const body = await r.json();
     assert.deepEqual(body.answerEvaluation,{verdict,completedProblem},message);
+    assert.equal(body.independentCheckAvailable,completedProblem ? true : undefined);
     assert.deepEqual(actions,['reserve','release']);
     assert.equal(memoryEvents.at(-1).tutoringState,completedProblem?'COMPLETION':'GUIDED');
     if(completedProblem) assert.match(body.message,/satisfies the original equation/);
