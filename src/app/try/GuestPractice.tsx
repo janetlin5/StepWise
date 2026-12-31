@@ -3,35 +3,36 @@
 import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import BrandLogo from "@/components/BrandLogo";
-import { advanceGuestLesson, guestLessons, initialGuestProgress, type GuestAction } from "@/lib/guestLessons";
+import { advanceGuestJourney, guestLessons, guestChecks, initialGuestJourney, type GuestJourneyAction } from "@/lib/guestLessons";
 
 export default function GuestPractice() {
-  const [lessonIndex, setLessonIndex] = useState(0);
-  const [progress, setProgress] = useState(initialGuestProgress);
+  const [journey, setJourney] = useState(initialGuestJourney);
+  const lessonIndex = journey.selected;
+  const { progress, answer } = journey.topics[lessonIndex];
   const lesson = guestLessons[lessonIndex];
+  const check = guestChecks[lesson.id];
   const step = lesson.steps[progress.step];
   const complete = !step;
   const nextButton = useRef<HTMLButtonElement>(null);
   const stepHeading = useRef<HTMLHeadingElement>(null);
-  const focusStep = useRef(false);
+  const feedbackHeading = useRef<HTMLHeadingElement>(null);
+  const focusTarget = useRef<"step" | "feedback" | null>(null);
 
   useEffect(() => {
-    if (progress.feedback === "correct") nextButton.current?.focus();
-    else if (focusStep.current) {
-      stepHeading.current?.focus();
-      focusStep.current = false;
-    }
-  }, [lessonIndex, progress]);
+    if (focusTarget.current === "feedback") feedbackHeading.current?.focus();
+    else if (progress.feedback === "correct") nextButton.current?.focus();
+    else if (focusTarget.current === "step") stepHeading.current?.focus();
+    focusTarget.current = null;
+  }, [journey, progress.feedback]);
 
-  function act(action: GuestAction) {
-    if (action.type === "next" || action.type === "reset") focusStep.current = true;
-    setProgress(current => advanceGuestLesson(lesson, current, action));
+  function act(action: GuestJourneyAction) {
+    if (action.type === "next" || action.type === "reset" || action.type === "topic") focusTarget.current = "step";
+    if (action.type === "check") focusTarget.current = "feedback";
+    setJourney(current => advanceGuestJourney(current, action));
   }
 
   function selectLesson(index: number) {
-    focusStep.current = true;
-    setLessonIndex(index);
-    setProgress(initialGuestProgress());
+    if (index !== lessonIndex) act({ type: "topic", index });
   }
 
   return (
@@ -47,25 +48,25 @@ export default function GuestPractice() {
           <h1 className="text-3xl font-bold tracking-tight sm:text-4xl">Try step-by-step practice</h1>
           <p className="mt-3 leading-7 text-slate-600">Choose a sample problem, work through hints and check your reasoning. No account needed.</p>
           <p className="mt-2 text-sm leading-6 text-slate-600">Pick an answer, use a hint if needed, then select Next step. Completing a guided example is practice, not proof of mastery.</p>
-          <p className="mt-2 text-sm leading-6 text-slate-600">This demo uses prepared explanations, not live AI. Your practice choices stay on this page and reset when you leave or reload.</p>
+          <p className="mt-2 text-sm leading-6 text-slate-600">This demo uses prepared explanations, not live AI. You can switch topics and return to your work. Choices stay on this page and reset when you leave or reload.</p>
         </header>
-        <div className="grid gap-5 md:grid-cols-[240px_1fr]">
+        <div className="grid gap-5 md:grid-cols-[240px_minmax(0,1fr)]">
           <aside aria-label="Choose a practice topic" className="rounded-3xl bg-white p-4 shadow-sm ring-1 ring-slate-200">
             <h2 className="mb-3 text-sm font-semibold text-slate-700">Practice topics</h2>
-            <div className="grid gap-2">
+            <div className="grid grid-cols-2 gap-2 md:grid-cols-1">
               {guestLessons.map((item, index) => (
                 <button key={item.id} type="button" aria-pressed={lessonIndex === index} onClick={() => selectLesson(index)}
                   className={`rounded-2xl px-4 py-3 text-left text-sm focus-visible:outline-2 focus-visible:outline-cyan-700 ${lessonIndex === index ? "bg-cyan-50 text-cyan-900 ring-1 ring-cyan-300" : "bg-slate-50 text-slate-700 hover:bg-slate-100"}`}>
                   <span className="block font-semibold">{item.title}</span>
-                  <span className="mt-1 block text-xs">{item.level}</span>
+                  <span className="mt-1 block text-xs">{journey.topics[index].progress.step === item.steps.length ? "Example complete" : journey.topics[index].progress.step > 0 ? `Step ${journey.topics[index].progress.step + 1} of ${item.steps.length}` : item.level}</span>
                 </button>
               ))}
             </div>
           </aside>
-          <section aria-label="Guided practice" className="rounded-3xl bg-white p-5 shadow-sm ring-1 ring-slate-200 sm:p-8">
+          <section aria-label="Guided and fresh practice" className="rounded-3xl bg-white p-5 shadow-sm ring-1 ring-slate-200 sm:p-8">
             <div className="flex flex-wrap items-center justify-between gap-3">
               <h2 className="text-lg font-semibold">{lesson.title}</h2>
-              <button type="button" onClick={() => act({ type: "reset" })} className="rounded-full px-3 py-2 text-sm font-semibold text-cyan-800 hover:bg-cyan-50 focus-visible:outline-2 focus-visible:outline-cyan-700">Start over</button>
+              <button type="button" onClick={() => act({ type: "reset" })} className="rounded-full px-3 py-2 text-sm font-semibold text-cyan-800 hover:bg-cyan-50 focus-visible:outline-2 focus-visible:outline-cyan-700">Restart this topic</button>
             </div>
             <p role="status" className="mt-3 text-sm font-medium text-slate-600">{complete ? "All steps complete" : `Step ${progress.step + 1} of ${lesson.steps.length}`}</p>
             <progress aria-label="Completed steps" className="mt-2 h-2 w-full accent-cyan-700" max={lesson.steps.length} value={progress.step} />
@@ -79,7 +80,7 @@ export default function GuestPractice() {
                   {step.choices.map((choice, index) => (
                     <button key={choice} type="button" disabled={progress.feedback === "correct"}
                       onClick={() => act({ type: "choose", choice: index })}
-                      className="rounded-2xl border border-slate-200 px-4 py-3 text-left text-sm font-medium text-slate-800 hover:border-cyan-500 hover:bg-cyan-50 focus-visible:outline-2 focus-visible:outline-cyan-700 disabled:opacity-70">
+                      className="min-h-12 rounded-2xl border border-slate-200 px-4 py-3 text-left text-sm font-medium text-slate-800 hover:border-cyan-500 hover:bg-cyan-50 focus-visible:outline-2 focus-visible:outline-cyan-700 disabled:opacity-70">
                       {choice}
                     </button>
                   ))}
@@ -93,14 +94,27 @@ export default function GuestPractice() {
                   {progress.feedback === "correct" ? (
                     <button ref={nextButton} type="button" onClick={() => act({ type: "next" })} className="rounded-full bg-cyan-700 px-5 py-3 text-sm font-semibold text-white hover:bg-cyan-800 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-cyan-700">{progress.step + 1 === lesson.steps.length ? "Finish problem" : "Next step"}</button>
                   ) : (
-                    <button type="button" onClick={() => act({ type: "hint" })} disabled={progress.hintVisible} className="rounded-full bg-slate-100 px-5 py-3 text-sm font-semibold text-slate-800 hover:bg-cyan-50 focus-visible:outline-2 focus-visible:outline-cyan-700 disabled:opacity-50">Show hint</button>
+                    <button type="button" onClick={() => act({ type: progress.hintVisible ? "hideHint" : "hint" })} aria-expanded={progress.hintVisible} className="rounded-full bg-slate-100 px-5 py-3 text-sm font-semibold text-slate-800 hover:bg-cyan-50 focus-visible:outline-2 focus-visible:outline-cyan-700 disabled:opacity-50">{progress.hintVisible ? "Hide hint" : "Show hint"}</button>
                   )}
                 </div>
               </div>
             ) : (
-              <div role="status" className="mt-6">
-                <h3 ref={stepHeading} tabIndex={-1} className="text-xl font-semibold text-emerald-800 focus-visible:outline-2 focus-visible:outline-cyan-700">Well done!</h3>
+              <div className="mt-6">
+                <h3 ref={stepHeading} tabIndex={-1} className="text-xl font-semibold text-emerald-800 focus-visible:outline-2 focus-visible:outline-cyan-700">Guided example complete</h3>
                 <p className="mt-2 leading-7 text-slate-700">{lesson.summary}</p>
+                <div className="mt-5 rounded-2xl border border-cyan-200 p-4">
+                  <h4 className="font-semibold">Try a fresh problem on your own</h4>
+                  <p className="mt-1 text-sm text-slate-600">Optional, without hints. One practice result is not proof of mastery.</p>
+                  <p className="mt-3 font-medium">{check.prompt}</p>
+                  {answer === null ? <div className="mt-3 grid gap-2">
+                    {check.choices.map((choice,index)=><button key={choice} type="button" onClick={()=>act({type:"check",choice:index})}
+                      className="min-h-12 rounded-xl border border-slate-300 px-4 py-3 text-left text-sm font-medium hover:bg-cyan-50 focus-visible:outline-2 focus-visible:outline-cyan-700">{choice}</button>)}
+                  </div> : <div className="mt-3 rounded-xl bg-slate-50 p-3" aria-live="polite">
+                    <h4 ref={feedbackHeading} tabIndex={-1} className="font-semibold focus-visible:outline-2 focus-visible:outline-cyan-700">{answer === check.correct ? "Correct on this fresh problem" : "Not quite — review the reasoning"}</h4>
+                    <p className="mt-1 text-sm">You chose: {check.choices[answer]}</p>
+                    <p className="mt-2 text-sm">{check.explanation}</p>
+                  </div>}
+                </div>
                 <button type="button" onClick={() => selectLesson((lessonIndex + 1) % guestLessons.length)} className="mt-5 rounded-full bg-cyan-700 px-5 py-3 text-sm font-semibold text-white hover:bg-cyan-800 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-cyan-700">Try another topic</button>
               </div>
             )}

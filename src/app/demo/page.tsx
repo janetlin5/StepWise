@@ -4,7 +4,7 @@ import { containsDirectIdentifier, hasExplicitDistress, DISTRESS_NOTICE, PRIVACY
 
 import { accountWorkspaceUser, accountWorkspaceAuthorization } from "@/lib/accountWorkspace";
 import { clearAnonymousTranscript } from "@/lib/anonymousTranscript";
-import { getHomeworkReadingRegions, getHomeworkImageSize } from "@/lib/homeworkImage";
+import { getHomeworkReadingRegions, getHomeworkImageSize, HOMEWORK_IMAGE_ACCEPT, homeworkImageSelectionError } from "@/lib/homeworkImage";
 import { inferTutorTurnMode, isTutorConfusion } from "@/lib/tutorTurnIntent";
 import Link from "next/link";
 import { readTutorStream, TutorStreamError } from "@/lib/tutorStreamClient";
@@ -841,6 +841,7 @@ function AccountTutor({ expectedUserId }: { expectedUserId: string }) {
     createDefaultLearningProfile
   );
   const [sessionId, setSessionId] = useState<string>(() => crypto.randomUUID());
+  const [uploadSelectionError,setUploadSelectionError]=useState("");
   const [uploadedFile, setUploadedFile] = useState<File | null>(null);
   const [uploadedFileDataUrl, setUploadedFileDataUrl] = useState("");
   const [uploadedOriginalFileDataUrl, setUploadedOriginalFileDataUrl] =
@@ -1997,12 +1998,14 @@ function AccountTutor({ expectedUserId }: { expectedUserId: string }) {
   }
 
   async function handleUploadedFile(file: File) {
-    setRemediationOffer(null);
-      setIndependentCheck(null);
-      setCheckAnswers(["",""]);
-      setCheckNotice("");
     if (!canUseDemo() || isThinking || isTutorRequestPending || isExtracting) return;
-
+    const selectionError=homeworkImageSelectionError(file);
+    setUploadSelectionError(selectionError??"");
+    if(selectionError)return;
+    setRemediationOffer(null);
+    setIndependentCheck(null);
+    setCheckAnswers(["",""]);
+    setCheckNotice("");
     setUploadedFile(file);
     setConfirmedUploadProblem(false);
     setHomeworkAnalysis(null);
@@ -2266,15 +2269,9 @@ function AccountTutor({ expectedUserId }: { expectedUserId: string }) {
   }
 
   function handleFileInput(event: ChangeEvent<HTMLInputElement>) {
-    setRemediationOffer(null);
-      setIndependentCheck(null);
-      setCheckAnswers(["",""]);
-      setCheckNotice("");
     const file = event.target.files?.[0];
-
-    if (file) {
-      void handleUploadedFile(file);
-    }
+    event.target.value = "";
+    if (file) void handleUploadedFile(file);
   }
 
   function handleDrop(event: DragEvent<HTMLDivElement>) {
@@ -3431,6 +3428,7 @@ function AccountTutor({ expectedUserId }: { expectedUserId: string }) {
                 )}
                 <textarea
                   className="stepwise-input-caret max-h-28 min-h-10 w-full resize-none px-3 py-1.5 text-sm leading-6 text-slate-800 outline-none"
+                  aria-label="Your problem, question, or attempted solution"
                   placeholder="Type a problem, question, or where you got stuck..."
                   value={attempt}
                   onChange={(event) => setAttempt(event.target.value)}
@@ -3457,6 +3455,7 @@ function AccountTutor({ expectedUserId }: { expectedUserId: string }) {
                   </div>
                 )}
 
+                {uploadSelectionError && <p role="alert" className="px-2 py-2 text-sm text-amber-800">{uploadSelectionError}</p>}
                 {accessStatus === "error" && (
                   <p role="alert" className="px-2 text-sm text-amber-800">
                     Couldn’t check your account. Your draft is safe. {" "}
@@ -3473,7 +3472,7 @@ function AccountTutor({ expectedUserId }: { expectedUserId: string }) {
                       <input
                         className="sr-only"
                         type="file"
-                        accept="image/*,.pdf"
+                        accept={HOMEWORK_IMAGE_ACCEPT}
                         disabled={attachDisabled}
                         onChange={handleFileInput}
                       />
@@ -3627,8 +3626,7 @@ function AccountTutor({ expectedUserId }: { expectedUserId: string }) {
                     </div>
                   ) : (
                     <div className="rounded-[1.25rem] bg-white p-5 text-sm text-slate-500 ring-1 ring-slate-200">
-                      PDF uploaded. For this MVP, upload a screenshot of the
-                      specific page or paste the problem text.
+                      Image preview unavailable. Choose a supported image or paste the problem text.
                     </div>
                   )}
                 </div>

@@ -14,7 +14,7 @@ function load(path, resolve = req) {
   new Function('exports','require',source)(exports,resolve);
   return exports;
 }
-const { guestLessons, initialGuestProgress, advanceGuestLesson } = load('src/lib/guestLessons.ts');
+const { guestLessons, initialGuestProgress, advanceGuestLesson, guestChecks, initialGuestJourney, advanceGuestJourney } = load('src/lib/guestLessons.ts');
 const { accountWorkspaceUser, accountWorkspaceAuthorization } = load('src/lib/accountWorkspace.ts');
 
 test('all curated lessons have unique fixed choices, valid answers and complete walkthroughs', () => {
@@ -56,7 +56,7 @@ test('guest route renders without a network, account, data collection, or AI dep
     react: React, 'react/jsx-runtime': req('react/jsx-runtime'),
     'next/link': {default: ({children,prefetch,...props}) => React.createElement('a',props,children)},
     '@/components/BrandLogo': {default: () => React.createElement('span',null,'StepWise')},
-    '@/lib/guestLessons': {guestLessons,initialGuestProgress,advanceGuestLesson}
+    '@/lib/guestLessons': {guestLessons,initialGuestProgress,advanceGuestLesson,guestChecks,initialGuestJourney,advanceGuestJourney}
   };
   const GuestPractice = load('src/app/try/GuestPractice.tsx', id => {
     assert.ok(Object.hasOwn(allowed,id),'unexpected import: '+id);
@@ -99,4 +99,54 @@ test('account workspace rejects guests, anonymous Auth sessions and account swit
   assert.match(workspace,/return accountWorkspaceAuthorization\(session, expectedUserId\)/);
   assert.match(workspace,/accessStatus === "ready" && isLoggedIn/);
   assert.doesNotMatch(workspace,/readAnonymousTranscript|writeAnonymousTranscript|getAnonymousDemoUsageFromCookie/);
+});
+
+test('guest topic switching preserves unfinished and completed practice, reset is topic-local',()=>{
+  let state=initialGuestJourney();
+  state=advanceGuestJourney(state,{type:'choose',choice:1});
+  state=advanceGuestJourney(state,{type:'next'});
+  const arithmetic=state.topics[0];
+  state=advanceGuestJourney(state,{type:'topic',index:2});
+  state=advanceGuestJourney(state,{type:'hint'});
+  const algebra=state.topics[2];
+  state=advanceGuestJourney(state,{type:'topic',index:0});
+  assert.deepEqual(state.topics[0],arithmetic);
+  state=advanceGuestJourney(state,{type:'reset'});
+  assert.deepEqual(state.topics[2],algebra);
+  assert.deepEqual(state.topics[0].progress,initialGuestProgress());
+  for(const index of [-1,4,NaN,0.5])assert.equal(advanceGuestJourney(state,{type:'topic',index}),state);
+});
+test('fresh check is optional after guided completion, one response per attempt, not shared mastery',()=>{
+  for(const [index,lesson] of guestLessons.entries()){
+    let state=advanceGuestJourney(initialGuestJourney(),{type:'topic',index});
+    const check=guestChecks[lesson.id];
+    assert.ok(check.prompt!==lesson.problem&&check.explanation);
+    assert.equal(new Set(check.choices).size,3);
+    assert.equal(check.choices[check.correct],['16','1/2','x = 6','30 cm²'][index]);
+    assert.equal(advanceGuestJourney(state,{type:'check',choice:check.correct}),state);
+    for(const step of lesson.steps){
+      state=advanceGuestJourney(state,{type:'choose',choice:step.correct});
+      state=advanceGuestJourney(state,{type:'next'});
+    }
+    for(const choice of [-1,3,NaN,0.5])assert.equal(advanceGuestJourney(state,{type:'check',choice}),state);
+    const wrong=(check.correct+1)%3;
+    state=advanceGuestJourney(state,{type:'check',choice:wrong});
+    assert.equal(state.topics[index].answer,wrong);
+    assert.equal(advanceGuestJourney(state,{type:'check',choice:check.correct}),state);
+    state=advanceGuestJourney(state,{type:'topic',index:(index+1)%4});
+    state=advanceGuestJourney(state,{type:'topic',index});
+    assert.equal(state.topics[index].answer,wrong);
+    state=advanceGuestJourney(state,{type:'reset'});
+    assert.equal(state.topics[index].answer,null);
+  }
+});
+
+test('hint toggle preserves answer state and does not advance or award mastery',()=>{
+  const initial=initialGuestJourney();
+  const retry=advanceGuestJourney(initial,{type:'choose',choice:0});
+  const shown=advanceGuestJourney(retry,{type:'hint'});
+  assert.equal(shown.topics[0].progress.hintVisible,true);
+  assert.equal(advanceGuestJourney(shown,{type:'hint'}),shown);
+  const hidden=advanceGuestJourney(shown,{type:'hideHint'});
+  assert.deepEqual(hidden,retry);
 });

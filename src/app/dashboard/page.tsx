@@ -7,6 +7,7 @@ import DueReview from "@/components/DueReview";
 import AccountMenu from "@/components/AccountMenu";
 import BrandLogo from "@/components/BrandLogo";
 import HelpFeedbackButton from "@/components/HelpFeedbackButton";
+import { accountWorkspaceUser } from "@/lib/accountWorkspace";
 import { supabase } from "@/lib/supabaseClient";
 import {
   createDefaultLearningProfile,
@@ -42,6 +43,8 @@ export default function DashboardPage() {
   const [activeSession, setActiveSession] =
     useState<ActiveLearningSession | null>(null);
   const [sessionLoaded, setSessionLoaded] = useState(false);
+  const [sessionLoadError,setSessionLoadError]=useState(false);
+  const [reload,setReload]=useState(0);
 
   const [masteryProgress,setMasteryProgress]=useState<MasteryProgress|null>(null);
   const [masteryLoaded,setMasteryLoaded]=useState(false);
@@ -49,20 +52,24 @@ export default function DashboardPage() {
   const activeOwner=useRef<string|null>(null);
 
   useEffect(() => {
-    let active=true, generation=0;
+    let active=true, generation=0, received=false;
+    let readTimeout: ReturnType<typeof setTimeout>|undefined;
+    const authTimeout=setTimeout(()=>{if(active&&!received){setSessionLoadError(true);setSessionLoaded(true);}},10000);
     let timer: ReturnType<typeof setTimeout>|undefined;
     let controller: AbortController|undefined;
     // Defer network work outside the auth callback; discard stale account results.
-    const load=(session: {user:{id:string};access_token:string}|null)=>{
+    const load=(session: {user:{id:string;is_anonymous?:boolean};access_token:string}|null)=>{
       const current=++generation;
-      activeOwner.current=session?.user.id??null;setReviewOwner(activeOwner.current);
+      const owner=accountWorkspaceUser(session);
+      activeOwner.current=owner;setReviewOwner(owner);
       controller?.abort();controller=new AbortController();
-      if(timer)clearTimeout(timer);
+      if(timer)clearTimeout(timer);if(readTimeout)clearTimeout(readTimeout);
       setLearningProfile(createDefaultLearningProfile());
-      setActiveSession(null);setSessionLoaded(false);
+      setActiveSession(null);setSessionLoaded(false);setSessionLoadError(false);
       setMasteryProgress(null);setMasteryLoaded(false);
-      if(!session){setSessionLoaded(true);setMasteryLoaded(true);return;}
-      const userId=session.user.id, controllerForRequest=controller, signal=controller.signal;
+      if(!session||!owner){setSessionLoaded(true);setMasteryLoaded(true);return;}
+      const userId=owner, controllerForRequest=controller, signal=controller.signal;
+      readTimeout=setTimeout(()=>{if(active&&current===generation){generation++;controllerForRequest.abort();setSessionLoadError(true);setSessionLoaded(true);setMasteryLoaded(true);}},10000);
       timer=setTimeout(async()=>{
         try {
           // Progress latency must not block the ordinary dashboard.
@@ -73,24 +80,45 @@ export default function DashboardPage() {
             .catch(()=>null)
             .finally(()=>{clearTimeout(timeout);if(active&&current===generation)setMasteryLoaded(true);});
           const [profileResult,sessionResult]=await Promise.all([
-            supabase.from("learning_profiles").select("profile").eq("user_id",userId).maybeSingle(),
+            supabase.from("learning_profiles").select("profile").eq("user_id",userId).abortSignal(signal).maybeSingle(),
             supabase.from("learning_sessions").select("id, topic, subtopic, status, current_problem, pinned_problem, summary, started_at, last_message_at, updated_at")
               .eq("user_id",userId).eq("status","active").order("last_message_at",{ascending:false,nullsFirst:false})
-              .order("updated_at",{ascending:false}).limit(1).maybeSingle(),
+              .order("updated_at",{ascending:false}).limit(1).abortSignal(signal).maybeSingle(),
           ]);
           if(!active||current!==generation)return;
+          if(profileResult.error||sessionResult.error)throw new Error("Dashboard data unavailable");
           if(profileResult.data?.profile)setLearningProfile({...createDefaultLearningProfile(),...(profileResult.data.profile as Partial<LearningProfile>)});
           setActiveSession((sessionResult.data as ActiveLearningSession|null)??null);
-        }catch{/* unavailable is distinct from no evidence */}
-        finally{if(active&&current===generation)setSessionLoaded(true);}
+        }catch{if(active&&current===generation)setSessionLoadError(true);}
+        finally{if(active&&current===generation){clearTimeout(readTimeout);setSessionLoaded(true);}}
       },0);
     };
     const {data:{subscription}}=supabase.auth.onAuthStateChange((event,session)=>{
       if(!active)return;
-      if(event==="INITIAL_SESSION"||event==="SIGNED_IN"||event==="SIGNED_OUT"||event==="USER_UPDATED")load(session);
+      if(event==="INITIAL_SESSION"||event==="SIGNED_IN"||event==="SIGNED_OUT"||event==="USER_UPDATED"){received=true;clearTimeout(authTimeout);load(session);}
     });
-    return ()=>{active=false;activeOwner.current=null;generation++;subscription.unsubscribe();controller?.abort();if(timer)clearTimeout(timer);};
-  }, []);
+    void supabase.auth.getSession().then(({data,error})=>{
+      if(!active||received)return;
+      received=true;clearTimeout(authTimeout);
+      if(error){setSessionLoadError(true);setSessionLoaded(true);}else load(data.session);
+    }).catch(()=>{if(active&&!received){received=true;clearTimeout(authTimeout);setSessionLoadError(true);setSessionLoaded(true);}});
+    return ()=>{active=false;activeOwner.current=null;generation++;subscription.unsubscribe();controller?.abort();clearTimeout(authTimeout);if(readTimeout)clearTimeout(readTimeout);if(timer)clearTimeout(timer);};
+  }, [reload]);
+
+  if(!sessionLoaded||sessionLoadError||!reviewOwner) return (
+    <main className="min-h-screen bg-[#f8fafc] px-5 py-12 text-slate-950">
+      <section className="mx-auto max-w-lg rounded-3xl bg-white p-6 shadow-sm ring-1 ring-slate-200">
+        <Link href="/" aria-label="StepWise home"><BrandLogo className="text-xl" /></Link>
+        <h1 className="mt-6 text-2xl font-bold">Your learning dashboard</h1>
+        <p role="status" className="mt-3 leading-7 text-slate-600">{!sessionLoaded?"Checking your account and saved work…":sessionLoadError?"We couldn’t load your saved work. This doesn’t mean your progress is gone.":"Sign in to see your saved learning. You can try prepared practice without an account."}</p>
+        <div className="mt-5 flex flex-wrap gap-3">
+          {sessionLoadError&&<button type="button" onClick={()=>{setSessionLoaded(false);setSessionLoadError(false);setReload(n=>n+1);}} className="rounded-full bg-cyan-700 px-5 py-3 text-sm font-semibold text-white">Retry loading</button>}
+          <Link href="/try" prefetch={false} className="rounded-full border border-slate-200 px-5 py-3 text-sm font-semibold">Try sample practice</Link>
+          {sessionLoaded&&!reviewOwner&&!sessionLoadError&&<Link href="/login" className="rounded-full bg-cyan-700 px-5 py-3 text-sm font-semibold text-white">Sign in</Link>}
+        </div>
+      </section>
+    </main>
+  );
 
   const recentProblem = learningProfile.problemHistory[0];
   const usageCount =
@@ -240,7 +268,7 @@ export default function DashboardPage() {
                       Add a worksheet
                     </p>
                     <p className="mt-0.5 text-xs text-cyan-700">
-                      Screenshot, photo, or PDF
+                      PNG, JPEG, WebP or GIF image
                     </p>
                   </div>
                 </div>

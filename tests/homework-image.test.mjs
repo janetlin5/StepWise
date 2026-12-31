@@ -32,3 +32,16 @@ test('large portrait photo retains aspect ratio without artificial upscaling', (
   assert.equal(crop.width, 2400);
   assert.ok(Math.abs(crop.width / crop.height - 3072 / 1638) < 0.002);
 });
+
+test('unsupported selection is rejected before processing, with a useful fallback',()=>{
+  for(const type of ['image/png','image/jpeg','image/webp','image/gif'])assert.equal(helpers.homeworkImageSelectionError({type,size:100}),null);
+  for(const type of ['application/pdf','image/svg+xml','image/heic','text/html',''])assert.match(helpers.homeworkImageSelectionError({type,size:100}),/screenshot.*paste/);
+  for(const size of [0,-1,Infinity,NaN])assert.match(helpers.homeworkImageSelectionError({type:'image/png',size}),/empty/);
+  const source=fs.readFileSync('src/app/demo/page.tsx','utf8');
+  const handler=source.slice(source.indexOf('async function handleUploadedFile'),source.indexOf('setUploadedFile(file);',source.indexOf('async function handleUploadedFile')));
+  assert.match(handler,/homeworkImageSelectionError\(file\)/);
+  assert.match(handler,/if\(selectionError\)return;/);
+  assert.ok(handler.indexOf('if(selectionError)return;')<handler.indexOf('setIndependentCheck(null)'));
+  assert.match(source,/accept=\{HOMEWORK_IMAGE_ACCEPT\}/);
+  assert.match(source,/aria-label="Your problem, question, or attempted solution"/);
+});

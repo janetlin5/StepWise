@@ -49,7 +49,7 @@ export const guestLessons: readonly GuestLesson[] = [
     ], summary: "Area = base × perpendicular height ÷ 2 = 20 cm²." }
 ];
 export type GuestProgress = Readonly<{ step: number; hintVisible: boolean; feedback: "none" | "retry" | "correct" }>;
-export type GuestAction = { type: "hint" | "next" | "reset" } | { type: "choose"; choice: number };
+export type GuestAction = { type: "hint" | "hideHint" | "next" | "reset" } | { type: "choose"; choice: number };
 export const initialGuestProgress = (): GuestProgress => ({ step: 0, hintVisible: false, feedback: "none" });
 
 export function advanceGuestLesson(lesson: GuestLesson, state: GuestProgress, action: GuestAction): GuestProgress {
@@ -60,9 +60,45 @@ export function advanceGuestLesson(lesson: GuestLesson, state: GuestProgress, ac
     return state.feedback === "correct" ? { step: state.step + 1, hintVisible: false, feedback: "none" } : state;
   }
   if (state.feedback === "correct") return state;
-  if (action.type === "hint") return { ...state, hintVisible: true };
+  if (action.type === "hint") return state.hintVisible ? state : { ...state, hintVisible: true };
+  if (action.type === "hideHint") return state.hintVisible ? { ...state, hintVisible: false } : state;
   if (action.type === "choose" && Number.isInteger(action.choice) && action.choice >= 0 && action.choice < step.choices.length) {
     return { ...state, feedback: action.choice === step.correct ? "correct" : "retry" };
   }
   return state;
+}
+
+// Fresh, reviewed questions are distinct from the guided examples; a single
+// multiple-choice response is practice feedback, not verified mastery.
+export const guestChecks: Readonly<Record<string, Readonly<{
+  prompt: string; choices: readonly string[]; correct: number; explanation: string;
+}>>> = {
+  arithmetic: {prompt:"What is 6 + 2 × 5?",choices:["40","16","30"],correct:1,explanation:"Multiply 2 × 5 = 10 first, then add 6 to get 16."},
+  fractions: {prompt:"What is 1/3 + 1/6?",choices:["2/9","1/2","2/6"],correct:1,explanation:"1/3 = 2/6. Add 1/6 to get 3/6 = 1/2."},
+  algebra: {prompt:"Solve 2x + 3 = 15.",choices:["x = 9","x = 5","x = 6"],correct:2,explanation:"Subtract 3 on both sides to get 2x = 12, then divide by 2. x = 6."},
+  geometry: {prompt:"A triangle has base 10 cm and perpendicular height 6 cm. What is its area?",choices:["30 cm²","60 cm²","16 cm²"],correct:0,explanation:"10 × 6 ÷ 2 = 30 square centimeters."},
+};
+export type GuestJourney = Readonly<{selected:number; topics:readonly Readonly<{progress:GuestProgress; answer:number|null}>[]}>;
+export type GuestJourneyAction = GuestAction | {type:"topic";index:number} | {type:"check";choice:number};
+export const initialGuestJourney = ():GuestJourney => ({
+  selected:0,topics:guestLessons.map(()=>({progress:initialGuestProgress(),answer:null}))
+});
+export function advanceGuestJourney(state:GuestJourney, action:GuestJourneyAction):GuestJourney {
+  if(action.type==="topic") {
+    return Number.isInteger(action.index)&&action.index>=0&&action.index<guestLessons.length&&action.index!==state.selected
+      ? {...state,selected:action.index}:state;
+  }
+  const lesson=guestLessons[state.selected], current=state.topics[state.selected];
+  let updated=current;
+  if(action.type==="check") {
+    const check=guestChecks[lesson.id];
+    if(current.progress.step!==lesson.steps.length||current.answer!==null||!Number.isInteger(action.choice)||action.choice<0||action.choice>=check.choices.length)return state;
+    updated={...current,answer:action.choice};
+  } else if(action.type==="reset") updated={progress:initialGuestProgress(),answer:null};
+  else {
+    const progress=advanceGuestLesson(lesson,current.progress,action);
+    if(progress===current.progress)return state;
+    updated={...current,progress};
+  }
+  return {...state,topics:state.topics.map((topic,index)=>index===state.selected?updated:topic)};
 }

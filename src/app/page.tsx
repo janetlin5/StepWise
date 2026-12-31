@@ -2,12 +2,10 @@ import Link from "next/link";
 import BrandLogo from "@/components/BrandLogo";
 
 const subjects = [
+  "Order of operations",
+  "Fractions",
   "Algebra",
   "Geometry",
-  "Precalculus",
-  "Calculus",
-  "Statistics",
-  "SAT Math",
 ];
 
 const heroMessages = [
@@ -94,7 +92,7 @@ export default function Home() {
   return (
     <main className="min-h-screen overflow-hidden bg-[#f7fafc] text-slate-950">
       <nav className="sticky top-0 z-30 border-b border-slate-200 bg-white/85 backdrop-blur">
-        <div className="mx-auto flex max-w-6xl items-center justify-between px-5 py-4 sm:px-8">
+        <div className="mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-3 px-5 py-4 sm:px-8">
           <Link href="/" aria-label="StepWise home">
             <BrandLogo className="text-xl" />
           </Link>
@@ -104,7 +102,7 @@ export default function Home() {
               href="/try"
               className="rounded-full bg-cyan-500 px-4 py-2 text-sm font-semibold text-white shadow-sm shadow-cyan-200 transition hover:-translate-y-0.5 hover:bg-cyan-600"
             >
-              Try Free Demo
+              Try sample practice
             </Link>
             <Link
               href="/login"
@@ -122,7 +120,7 @@ export default function Home() {
             Get unstuck without copying answers
           </div>
 
-          <h1 className="mt-6 text-5xl font-bold leading-tight tracking-normal text-slate-950 sm:text-6xl">
+          <h1 className="mt-6 text-4xl font-bold leading-tight tracking-normal text-slate-950 sm:text-6xl">
             Homework help that teaches students how to think.
           </h1>
 
@@ -136,7 +134,7 @@ export default function Home() {
               href="/try"
               className="rounded-full bg-slate-950 px-8 py-3.5 text-base font-semibold text-white shadow-lg shadow-slate-300 transition hover:-translate-y-0.5 hover:bg-slate-800"
             >
-              Try Free Demo
+              Try sample practice
             </Link>
             <Link
               href="/login"
@@ -186,10 +184,10 @@ export default function Home() {
                 <div className="flex items-center justify-between">
                   <div>
                     <p className="text-sm font-semibold text-slate-950">
-                      Sample tutoring preview
+                      Prepared tutoring example
                     </p>
                     <p className="text-xs text-slate-500">
-                      Guided reasoning, not answer dumping
+                      Illustrative conversation, not live AI
                     </p>
                   </div>
                   <span className="rounded-full bg-white px-3 py-1.5 text-xs font-semibold text-cyan-700 shadow-sm">
@@ -330,7 +328,7 @@ export default function Home() {
                 href="/try"
                 className="mt-6 inline-block rounded-full bg-cyan-500 px-6 py-3 text-sm font-semibold text-white shadow-sm shadow-cyan-200 transition hover:-translate-y-0.5 hover:bg-cyan-600"
               >
-                Try Free Demo
+                Try sample practice
               </Link>
             </div>
 
@@ -385,7 +383,7 @@ export default function Home() {
               href="/try"
               className="rounded-full bg-cyan-500 px-7 py-3.5 font-semibold text-white shadow-sm shadow-cyan-900/30 transition hover:-translate-y-0.5 hover:bg-cyan-400"
             >
-              Try Free Demo
+              Try sample practice
             </Link>
             <Link
               href="/login"
