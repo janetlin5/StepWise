@@ -13,6 +13,27 @@ const require = (condition, message) => { if (!condition) throw new Error(messag
 const rate = (n,d) => d ? Math.round(n/d*1000)/10 : null;
 const median = xs => { const a = [...xs].sort((x,y)=>x-y); return a.length ? (a[Math.floor((a.length-1)/2)]+a[Math.floor(a.length/2)])/2 : null; };
 const total = s => fields.reduce((n,k)=>n+s[k],0);
+const MIN_PAIRS = 5;
+const round = n => Math.round(n*10)/10;
+
+// These are exploratory review thresholds, not validated efficacy targets.
+export const provisionalCriteria = Object.freeze({
+  enrolled:10, baselineCompletion:80, pairedCompletion:70,
+  delayedCompletion:70, retentionCompletion:70,
+  immediateGain:10, delayedGain:10, retainedChange:-10,
+});
+
+// For missing follow-ups, bound the median change across ALL baseline
+// completers under the actual score range. These are bounds, not imputations.
+function missingOutcomeBounds(baseline, stage) {
+  if (baseline.length < MIN_PAIRS) return null;
+  const changes = missing => baseline.map(r =>
+    ((r[stage] ? total(r[stage]) : missing)-total(r.baseline))*10);
+  return { lowerMedianChangePoints:median(changes(0)), upperMedianChangePoints:median(changes(10)) };
+}
+function signCounts(values) {
+  return {improved:values.filter(n=>n>0).length, unchanged:values.filter(n=>n===0).length, declined:values.filter(n=>n<0).length};
+}
 
 export function summarizeSyntheticPilot(input) {
   require(exact(input,['mode','participants']) && input.mode === 'synthetic-only' &&
@@ -36,23 +57,54 @@ export function summarizeSyntheticPilot(input) {
   const delayed = baseline.filter(r=>r.delayed);
   const retention = paired.filter(r=>r.delayed);
   const measure = (group,first,last) => {
-    if(group.length < 5) return null;
+    if(group.length < MIN_PAIRS) return null;
     return {
       medianTotalChangePoints: median(group.map(r=>(total(r[last])-total(r[first]))*10)),
       medianByComponentPoints: Object.fromEntries(fields.map((k,i)=>[k,
-        Math.round(median(group.map(r=>(r[last][k]-r[first][k])*100/limits[i]))*10)/10])),
+        round(median(group.map(r=>(r[last][k]-r[first][k])*100/limits[i])))])),
+      totalDirection: signCounts(group.map(r=>total(r[last])-total(r[first]))),
+      componentDirection: Object.fromEntries(fields.map(k=>[k,signCounts(group.map(r=>r[last][k]-r[first][k]))])),
+      baselineCeilingCount: group.filter(r=>total(r[first])===10).length,
     };
   };
   const baselineCompletion = rate(baseline.length,rows.length);
   const pairedCompletion = rate(paired.length,baseline.length);
   const gain = measure(paired,'baseline','post');
-  return {mode:'synthetic-only', launchAuthorized:false, enrolled:rows.length,
+  const delayedGain = measure(delayed,'baseline','delayed');
+  const retained = measure(retention,'post','delayed');
+  const delayedCompletion = rate(delayed.length,baseline.length);
+  const retentionCompletion = rate(retention.length,paired.length);
+  const immediateBounds = missingOutcomeBounds(baseline,'post');
+  const delayedBounds = missingOutcomeBounds(baseline,'delayed');
+  // Preserve the original immediate-only indicator for existing readers,
+  // but never use it as the combined readiness decision.
+  const immediateCriteriaMet = rows.length>=provisionalCriteria.enrolled &&
+    baselineCompletion>=provisionalCriteria.baselineCompletion &&
+    pairedCompletion>=provisionalCriteria.pairedCompletion &&
+    gain!==null && gain.medianTotalChangePoints>=provisionalCriteria.immediateGain;
+  const reviewFlags=[];
+  if(!immediateCriteriaMet) reviewFlags.push('immediate-criteria-not-met');
+  if(delayedCompletion===null || delayedCompletion<provisionalCriteria.delayedCompletion) reviewFlags.push('delayed-completion-insufficient');
+  if(retentionCompletion===null || retentionCompletion<provisionalCriteria.retentionCompletion) reviewFlags.push('paired-retention-insufficient');
+  if(!delayedGain || delayedGain.medianTotalChangePoints<provisionalCriteria.delayedGain) reviewFlags.push('delayed-gain-insufficient');
+  if(!retained || retained.medianTotalChangePoints<provisionalCriteria.retainedChange) reviewFlags.push('post-to-delayed-decline');
+  for(const [label,measure] of [['immediate',gain],['delayed',delayedGain]]) {
+    if(measure && Object.values(measure.medianByComponentPoints).some(x=>x<0)) reviewFlags.push(label+'-component-decline');
+    if(measure && measure.baselineCeilingCount>0) reviewFlags.push(label+'-baseline-ceiling-present');
+  }
+  if(!immediateBounds || immediateBounds.lowerMedianChangePoints<provisionalCriteria.immediateGain) reviewFlags.push('immediate-sensitive-to-missingness');
+  if(!delayedBounds || delayedBounds.lowerMedianChangePoints<provisionalCriteria.delayedGain) reviewFlags.push('delayed-sensitive-to-missingness');
+  return {mode:'synthetic-only', reportVersion:'pilot-evaluation-v2', launchAuthorized:false, efficacyEstablished:false, enrolled:rows.length,
     baselineCount:baseline.length, pairedCount:paired.length, delayedCount:delayed.length, retentionPairCount:retention.length,
     baselineCompletionPercent:baselineCompletion, pairedCompletionPercent:pairedCompletion,
-    delayedCompletionPercent:rate(delayed.length,baseline.length), immediate:gain,
-    delayed:measure(delayed,'baseline','delayed'), changeAfterPost:measure(retention,'post','delayed'),
-    syntheticLearningCriteriaMet:rows.length>=10 && baselineCompletion>=80 && pairedCompletion>=70 &&
-      gain!==null && gain.medianTotalChangePoints>=10};
+    delayedCompletionPercent:delayedCompletion, retentionCompletionPercent:retentionCompletion,
+    missing:{baseline:rows.length-baseline.length, postAmongBaseline:baseline.length-paired.length,
+      delayedAmongBaseline:baseline.length-delayed.length, delayedAmongPost:paired.length-retention.length},
+    immediate:gain, delayed:delayedGain, changeAfterPost:retained,
+    missingOutcomeBounds:{immediate:immediateBounds,delayed:delayedBounds},
+    syntheticLearningCriteriaMet:immediateCriteriaMet,
+    provisionalCombinedCriteriaMet:reviewFlags.length===0,
+    reviewFlags, disposition:reviewFlags.length?'review-required':'synthetic-criteria-met-review-required'};
 }
 
 export function syntheticFixture() {
