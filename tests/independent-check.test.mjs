@@ -56,7 +56,7 @@ function fixture(options={}){
  const db={from(table){
   let filters={},operation='read',value,terms=[],since="",max=0;
   const q={select(){return q},eq(k,v){filters[k]=v;return q},order(){return q},limit(n){max=n;return q},in(k,v){terms=v;return q},gte(k,v){since=v;return q},abortSignal(signal){assert.ok(signal instanceof AbortSignal);return q},
-    then(resolve){reads++;assert.equal(table,"learning_signals");assert.equal(filters.user_id,currentUser);assert.equal(max,121);assert.deepEqual(terms,[math.CHECK_PASSED,math.CHECK_REVIEW]);assert.ok(since);resolve(options.historyError?{data:null,error:{code:"fixture"}}:{data:[...history,...(row?[row]:[])].filter(r=>r.user_id===filters.user_id&&terms.includes(r.signal_type)&&r.created_at>=since).slice(0,max),error:null});},
+    then(resolve){reads++;assert.equal(table,"learning_signals");assert.equal(filters.user_id,currentUser);assert.equal(max,121);assert.deepEqual(terms,[math.CHECK_PASSED,math.CHECK_REVIEW,"independent_linear_review_passed_v1","independent_linear_review_retry_v1"]);assert.ok(since);resolve(options.historyError?{data:null,error:{code:"fixture"}}:{data:[...history,...(row?[row]:[])].filter(r=>r.user_id===filters.user_id&&terms.includes(r.signal_type)&&r.created_at>=since).slice(0,max),error:null});},
     insert(v){operation='insert';value=v;return q},update(v){operation='update';value=v;return q},
     async single(){return q.maybeSingle()},
     async maybeSingle(){
@@ -216,4 +216,92 @@ test('v1 pending and terminal evidence survives rollout without gaining mastery 
  assert.equal(progress.legacyChecks,1);
  assert.equal(progress.families.every(x=>x.spacedPasses===0&&x.nextDifficulty==="standard"),true);
  assert.equal(f.inserts,1);assert.equal(f.updates,1);
+});
+
+const review=load("src/lib/reviewCheck.ts");
+function reviewAnswers(qs){return qs.map(q=>solve(review.canonicalReviewQuestion(q)));}
+test("near-transfer reviews validate both canonical and reversed equations without AI",()=>{
+ for(const family of mastery.FAMILIES)for(let seed=0;seed<40;seed++){
+  const qs=review.generateReviewQuestions(family,seed);assert.ok(qs,`${family} ${seed}`);
+  assert.equal(math.equationFamily(qs[0]),family);
+  assert.match(qs[1],/^Solve -?\d+ = .*y/);
+  const answers=reviewAnswers(qs);
+  assert.equal(math.scoreIndependentQuestions(qs,answers),2);
+  assert.notEqual(answers[0].split("=")[1],answers[1].split("=")[1]);
+ }
+});
+function reviewEvidence(anchor,time,score,kind="retention"){
+ return {id:review.reviewId(owner,anchor.metadata.family,anchor.id),user_id:owner,session_id:anchor.session_id,signal_type:score===2?review.REVIEW_PASSED:review.REVIEW_RETRY,created_at:new Date(time-60000).toISOString(),metadata:{version:review.REVIEW_VERSION,family:anchor.metadata.family,anchorId:anchor.id,kind,score,settledAt:new Date(time).toISOString()}};
+}
+test("review scheduling adapts to evidence without inflating separate-session passes",()=>{
+ const now=Date.now(), initial=evidence(40,now-9*day), fam=rows=>mastery.deriveMastery(rows,owner,now).progress.families.find(f=>f.family==="two_step");
+ assert.equal(fam([initial]).reviewDue,true);assert.equal(fam([initial]).reviewKind,"retention");
+ const retained=reviewEvidence(initial,now-day,2);
+ assert.equal(fam([initial,retained]).daysUntilReview,13);assert.equal(fam([initial,retained]).spacedPasses,1);
+ const failed=reviewEvidence(initial,now-2*day,0);
+ assert.equal(fam([initial,failed]).reviewKind,"recovery");assert.equal(fam([initial,failed]).reviewDue,true);assert.equal(fam([initial,failed]).spacedPasses,0);
+ const recovered=reviewEvidence(failed,now-1*day,2,"recovery");
+ assert.equal(fam([initial,failed,recovered]).daysUntilReview,6);assert.equal(fam([initial,failed,recovered]).spacedPasses,0);
+ assert.equal(fam([initial,failed,recovered]).lastReview,"recovery_passed");
+});
+function reviewFixture({due=true,closed=false}={}){
+ const history=[evidence(50,Date.now()-(due?8:2)*day)];let user=owner,approved=true,updates=0,inserts=0;
+ const rows=new Map(history.map(row=>[row.id,row]));
+ const db={from(){
+  let filters={},terms=[],since="",max=0,operation="read",value;
+  const matches=r=>Object.entries(filters).every(([k,v])=>(k==="metadata->>attempt"?r.metadata.attempt:r[k])===v);
+  const q={select(){return q},eq(k,v){filters[k]=v;return q},in(k,v){terms=v;return q},gte(k,v){since=v;return q},order(){return q},limit(n){max=n;return q},abortSignal(){return q},
+  then(resolve){resolve({data:[...rows.values()].filter(r=>matches(r)&&terms.includes(r.signal_type)&&r.created_at>=since).slice(0,max),error:null});},
+  insert(v){operation="insert";value=v;return q},update(v){operation="update";value=v;return q},
+  async single(){return q.maybeSingle()},async maybeSingle(){
+    if(operation==="insert"){if(rows.has(value.id))return {data:null,error:{code:"23505"}};const r={...value,created_at:new Date().toISOString()};rows.set(r.id,r);inserts++;return {data:structuredClone(r),error:null};}
+    const r=[...rows.values()].find(matches);
+    if(operation==="update"&&r){const updated={...r,...value};rows.set(r.id,updated);updates++;return {data:structuredClone(updated),error:null};}
+    return {data:r?structuredClone(r):null,error:null};
+  }};return q;
+ }};
+ const route=load("src/app/api/review-check/route.ts",{"@/lib/usageLimits":{getBearerToken:()=>user?"fixture":null,getAuthenticatedUser:async()=>user?{id:user}:null,getTutorEligibility:async()=>approved,createSupabaseServerClient:()=>db},"@/lib/deploymentIsolation":{paidAiAllowed:()=>!closed},"@/lib/requestAdmission":{preflightRequest:()=>null,admitVerifiedAccount:()=>null}});
+ return {rows,request:(action,extra={})=>route.POST(new Request("https://fixture.invalid/api/review-check",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({action,...extra})})),setUser(v){user=v},deny(){approved=false},get updates(){return updates},get inserts(){return inserts}};
+}
+test("due review starts and settles once; replay, ownership, cooldown and gates",async()=>{
+ process.env.SUPABASE_SERVICE_ROLE_KEY="fixture-only";
+ const f=reviewFixture(), requests=await Promise.all([f.request("start",{family:"two_step"}),f.request("start",{family:"two_step"})]);
+ assert.equal(requests[0].status,200);const [a,b]=await Promise.all(requests.map(r=>r.json()));assert.deepEqual(a,b);assert.equal(f.inserts,1);
+ const payload={reviewId:a.reviewId,attempt:a.attempt,answers:reviewAnswers(a.questions)};
+ const results=await Promise.all([f.request("submit",payload),f.request("submit",payload)]);
+ assert.deepEqual(await results[0].json(),await results[1].json());assert.equal(f.updates,1);
+ assert.equal(f.rows.get(a.reviewId).metadata.score,2);assert.equal(f.rows.get(a.reviewId).metadata.questions,undefined);assert.equal(f.rows.get(a.reviewId).metadata.attempt,undefined);
+ assert.equal((await f.request("start",{family:"two_step"})).status,409);
+ f.setUser("33333333-3333-4333-8333-333333333333");assert.equal((await f.request("submit",payload)).status,404);
+ f.setUser(null);assert.equal((await f.request("start",{family:"two_step"})).status,401);
+ f.setUser(owner);f.deny();assert.equal((await f.request("start",{family:"two_step"})).status,403);
+ assert.equal((await reviewFixture({due:false}).request("start",{family:"two_step"})).status,409);
+ assert.equal((await reviewFixture({closed:true}).request("start",{family:"two_step"})).status,503);
+});
+test("expired reviews rotate the attempt and reject stale or superseded submissions",async()=>{
+ const f=reviewFixture();const a=await (await f.request("start",{family:"two_step"})).json();
+ f.rows.get(a.reviewId).created_at=new Date(Date.now()-math.CHECK_TTL_MS-1000).toISOString();
+ const b=await (await f.request("start",{family:"two_step"})).json();
+ assert.equal(a.reviewId,b.reviewId);assert.notEqual(a.attempt,b.attempt);assert.equal(f.inserts,1);
+ assert.equal((await f.request("submit",{reviewId:a.reviewId,attempt:a.attempt,answers:reviewAnswers(a.questions)})).status,409);
+ const newer=evidence(51,Date.now()-day);f.rows.set(newer.id,newer);
+ assert.equal((await f.request("submit",{reviewId:b.reviewId,attempt:b.attempt,answers:reviewAnswers(b.questions)})).status,409);
+});
+test("error focus is specific, conservative and never stores the answer",()=>{
+ assert.equal(review.observedReviewError(["Solve 3x+5=17.","Solve 8 = 2y."],["x=12","y=4"]),"coefficient_not_removed");
+ assert.equal(review.observedReviewError(["Solve 3x+5=17.","Solve 8 = 2y."],["x=999","y=4"]),undefined);
+ const now=Date.now();const wrong=evidence(61,now-2*day,{score:1});
+ wrong.metadata.observedError="coefficient_not_removed";
+ const f=mastery.deriveMastery([wrong],owner,now).progress.families.find(f=>f.family==="two_step");
+ assert.equal(f.reviewFocus,"Undoing multiplication");assert.equal(f.reviewDue,true);
+});
+test("dashboard due review requests use the active owner and clear transient answers",()=>{
+ const dashboard=fs.readFileSync("src/app/dashboard/page.tsx","utf8");
+ const ui=fs.readFileSync("src/components/DueReview.tsx","utf8");
+ assert.match(dashboard,/key=\{reviewOwner\}/);
+ assert.match(dashboard,/activeOwner\.current===reviewOwner/);
+ assert.match(ui,/session\?\.user\.id!==owner/);
+ assert.match(ui,/active\.current\?\.abort\(\)/);
+ assert.match(ui,/families\.filter\(item=>item\.reviewDue\)/);
+ assert.match(ui,/setPending\(null\);setAnswers\(\["",""\]\);setResult/);
 });

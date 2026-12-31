@@ -53,11 +53,33 @@ do $$ begin
   if exists(select 1 from public.learning_signals where id='f0000000-0000-5000-8000-000000000073' and (metadata ? 'questions' or metadata ? 'answers')) then
     raise exception 'terminal evidence retained answers or questions'; end if;
 end $$;
+-- Due reviews share the relational boundary but renew attempt tokens in place.
+insert into public.learning_signals(id,user_id,session_id,signal_type,metadata,created_at) values
+ ('f0000000-0000-5000-8000-000000000075','a0000000-0000-4000-8000-000000000071','e0000000-0000-4000-8000-000000000073','independent_linear_review_pending_v1','{"version":"linear-review-v1","attempt":"old","questions":["Solve 3x=9.","Solve 8 = 2y."]}','2026-12-31T00:00:00Z');
+do $$ declare affected integer; begin
+  update public.learning_signals set metadata='{"version":"linear-review-v1","attempt":"new","questions":["Solve 4x=12.","Solve 10 = 2y."]}', created_at='2026-12-31T01:00:00Z'
+    where id='f0000000-0000-5000-8000-000000000075' and user_id='a0000000-0000-4000-8000-000000000071' and session_id='e0000000-0000-4000-8000-000000000073' and signal_type='independent_linear_review_pending_v1' and metadata->>'attempt'='old' and created_at='2026-12-31T00:00:00Z';
+  get diagnostics affected=row_count;
+  if affected<>1 then raise exception 'review renewal failed'; end if;
+  update public.learning_signals set signal_type='independent_linear_review_retry_v1'
+    where id='f0000000-0000-5000-8000-000000000075' and signal_type='independent_linear_review_pending_v1' and metadata->>'attempt'='old' and created_at='2026-12-31T00:00:00Z';
+  get diagnostics affected=row_count;
+  if affected<>0 then raise exception 'expired review attempt settled'; end if;
+  update public.learning_signals set signal_type='independent_linear_review_passed_v1',metadata='{"version":"linear-review-v1","score":2}'
+    where id='f0000000-0000-5000-8000-000000000075' and signal_type='independent_linear_review_pending_v1' and metadata->>'attempt'='new' and created_at='2026-12-31T01:00:00Z';
+  get diagnostics affected=row_count;
+  if affected<>1 then raise exception 'review settlement failed'; end if;
+  update public.learning_signals set signal_type='independent_linear_review_retry_v1'
+    where id='f0000000-0000-5000-8000-000000000075' and signal_type='independent_linear_review_pending_v1' and metadata->>'attempt'='new';
+  get diagnostics affected=row_count;
+  if affected<>0 then raise exception 'review replay changed settlement'; end if;
+  if exists(select 1 from public.learning_signals where id='f0000000-0000-5000-8000-000000000075' and (metadata ? 'questions' or metadata ? 'answers' or metadata ? 'attempt')) then raise exception 'terminal review retained transient data'; end if;
+end $$;
 reset role;
 set local role authenticated;
 select set_config('request.jwt.claim.sub','a0000000-0000-4000-8000-000000000072',true);
 do $$ begin
-  if exists(select 1 from public.learning_signals where id in ('f0000000-0000-5000-8000-000000000071','f0000000-0000-5000-8000-000000000073')) then raise exception 'cross-owner read'; end if;
+  if exists(select 1 from public.learning_signals where id in ('f0000000-0000-5000-8000-000000000071','f0000000-0000-5000-8000-000000000073','f0000000-0000-5000-8000-000000000075')) then raise exception 'cross-owner read'; end if;
 end $$;
 reset role;
 rollback;

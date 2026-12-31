@@ -1,7 +1,8 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
+import DueReview from "@/components/DueReview";
 import AccountMenu from "@/components/AccountMenu";
 import BrandLogo from "@/components/BrandLogo";
 import HelpFeedbackButton from "@/components/HelpFeedbackButton";
@@ -43,6 +44,8 @@ export default function DashboardPage() {
 
   const [masteryProgress,setMasteryProgress]=useState<MasteryProgress|null>(null);
   const [masteryLoaded,setMasteryLoaded]=useState(false);
+  const [reviewOwner,setReviewOwner]=useState<string|null>(null);
+  const activeOwner=useRef<string|null>(null);
 
   useEffect(() => {
     let active=true, generation=0;
@@ -51,6 +54,7 @@ export default function DashboardPage() {
     // Defer network work outside the auth callback; discard stale account results.
     const load=(session: {user:{id:string};access_token:string}|null)=>{
       const current=++generation;
+      activeOwner.current=session?.user.id??null;setReviewOwner(activeOwner.current);
       controller?.abort();controller=new AbortController();
       if(timer)clearTimeout(timer);
       setLearningProfile(createDefaultLearningProfile());
@@ -84,7 +88,7 @@ export default function DashboardPage() {
       if(!active)return;
       if(event==="INITIAL_SESSION"||event==="SIGNED_IN"||event==="SIGNED_OUT"||event==="USER_UPDATED")load(session);
     });
-    return ()=>{active=false;generation++;subscription.unsubscribe();controller?.abort();if(timer)clearTimeout(timer);};
+    return ()=>{active=false;activeOwner.current=null;generation++;subscription.unsubscribe();controller?.abort();if(timer)clearTimeout(timer);};
   }, []);
 
   const recentProblem = learningProfile.problemHistory[0];
@@ -328,7 +332,7 @@ export default function DashboardPage() {
 
         <section className="mt-5 rounded-[2rem] bg-white p-5 shadow-sm shadow-slate-200/60 sm:p-6" aria-label="Verified practice progress">
           <h2 className="text-xl font-bold text-slate-950">Verified practice progress</h2>
-          <p className="mt-2 text-sm text-slate-600">Checks on fresh equations count separately from guided tutoring. Three successful checks at least 24 hours apart unlock a harder check within that skill.</p>
+          <p className="mt-2 text-sm text-slate-600">Checks on fresh equations count separately from guided tutoring. Three successful checks from separate tutoring sessions at least 24 hours apart unlock a harder check within that skill.</p>
           {!masteryLoaded ? <p role="status" className="mt-3 text-sm text-slate-500">Loading verified progress…</p> : !masteryProgress ? <p className="mt-3 text-sm text-slate-500">Verified progress is not available right now.</p> : <>
             <div className="mt-4 grid gap-3 sm:grid-cols-3">
               {masteryProgress.families.map(item=><article key={item.family} className="rounded-2xl border border-slate-200 p-4">
@@ -337,10 +341,14 @@ export default function DashboardPage() {
                   not_yet_checked:"Not checked yet",building:"Building evidence",review_needed:"Review recommended",consistent:"Consistent recent checks",review_due:"Refresh due"
                 }[item.status]}</p>
                 <p className="mt-1 text-sm text-slate-600">{Math.min(item.spacedPasses,3)} of 3 spaced passes{item.nextDifficulty==="challenge"?" · Challenge available":""}</p>
+                {item.reviewKind&&<p className="mt-2 text-xs text-slate-600">{item.reviewDue?"Review available":`Next review in ${item.daysUntilReview} day(s)`}</p>}
+                {item.reviewFocus&&<p className="mt-1 text-xs text-slate-600">Practice focus: {item.reviewFocus}</p>}
+                {item.lastReview&&<p className="mt-1 text-xs text-slate-500">Last review: {item.lastReview==="practice_needed"?"More practice recommended":"Both answers correct"}</p>}
               </article>)}
             </div>
+            {reviewOwner&&<DueReview key={reviewOwner} owner={reviewOwner} families={masteryProgress.families} onProgress={progress=>{if(activeOwner.current===reviewOwner)setMasteryProgress(progress);}}/>}
             {masteryProgress.legacyChecks>0&&<p className="mt-3 text-xs text-slate-500">{masteryProgress.legacyChecks} earlier check(s) are preserved but do not establish a skill-specific result.</p>}
-            <p className="mt-3 text-xs text-slate-500">Evidence uses the last 30 days; a check after seven days refreshes the result. A check measures answers, not whether you had outside help.</p>
+            <p className="mt-3 text-xs text-slate-500">Evidence uses the last 30 days. Reviews refresh evidence without replacing the three separate tutoring checks. Correct answers do not prove that you worked without help.</p>
           </>}
         </section>
 

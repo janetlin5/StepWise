@@ -5,6 +5,7 @@ import { createSupabaseServerClient, getAuthenticatedUser, getBearerToken, getTu
 import { containsDirectIdentifier, hasExplicitDistress, tutorRequestNotice, PRIVACY_NOTICE, DISTRESS_NOTICE } from "@/lib/studentSafety";
 import { CHECK_VERSION, EVIDENCE_VERSION, equationFamily, CHECK_TYPES, CHECK_PENDING, CHECK_PASSED, CHECK_REVIEW, CHECK_TTL_MS, checkpointId, sourceFingerprint, eligibleSource, generateIndependentQuestions, scoreIndependentQuestions } from "@/lib/independentCheck";
 
+import { observedReviewError } from "@/lib/reviewCheck";
 import { readMasteryProgress } from "@/lib/masteryEvidence";
 
 export const dynamic = "force-dynamic";
@@ -92,7 +93,8 @@ export async function POST(request:Request) {
     // Capture the operation family, tier and settlement time, never answers or question text.
     const settledAt=new Date().toISOString();
     if(Date.parse(settledAt)-Date.parse(existing.created_at)>CHECK_TTL_MS)return present(existing);
-    const metadata=version===EVIDENCE_VERSION?{version,score,family,difficulty,settledAt}:{version,score};
+    const observedError=score===2?undefined:observedReviewError(questions,answers);
+    const metadata=version===EVIDENCE_VERSION?{version,score,family,difficulty,settledAt,...(observedError?{observedError}:{})}:{version,score};
     const {data:saved,error:saveError}=await db.from("learning_signals").update({
       signal_type:score===2?CHECK_PASSED:CHECK_REVIEW,metadata
     }).eq("id",id).eq("user_id",user.id).eq("session_id",sessionId).eq("signal_type",CHECK_PENDING).select("id,signal_type,metadata,created_at").maybeSingle();
