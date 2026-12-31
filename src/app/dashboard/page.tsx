@@ -346,7 +346,7 @@ export default function DashboardPage() {
                 {item.lastReview&&<p className="mt-1 text-xs text-slate-500">Last review: {item.lastReview==="practice_needed"?"More practice recommended":"Both answers correct"}</p>}
               </article>)}
             </div>
-            {reviewOwner&&<DueReview key={reviewOwner} owner={reviewOwner} families={masteryProgress.families} onProgress={progress=>{if(activeOwner.current===reviewOwner)setMasteryProgress(progress);}}/>}
+            {reviewOwner&&<DueReview key={reviewOwner} owner={reviewOwner} families={masteryProgress.families} recommendation={masteryProgress.recommendation??null} onProgress={progress=>{if(activeOwner.current===reviewOwner)setMasteryProgress(progress);}}/>}
             {masteryProgress.legacyChecks>0&&<p className="mt-3 text-xs text-slate-500">{masteryProgress.legacyChecks} earlier check(s) are preserved but do not establish a skill-specific result.</p>}
             <p className="mt-3 text-xs text-slate-500">Evidence uses the last 30 days. Reviews refresh evidence without replacing the three separate tutoring checks. Correct answers do not prove that you worked without help.</p>
           </>}

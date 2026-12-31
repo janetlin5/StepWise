@@ -305,3 +305,105 @@ test("dashboard due review requests use the active owner and clear transient ans
  assert.match(ui,/families\.filter\(item=>item\.reviewDue\)/);
  assert.match(ui,/setPending\(null\);setAnswers\(\["",""\]\);setResult/);
 });
+
+const starters=load("src/lib/practiceStarters.ts");
+const pathPolicy=load("src/lib/practicePath.ts");
+test("prerequisite path starts with unknown foundations, not presumed weaknesses",()=>{
+ const now=Date.now(), p=rows=>mastery.summarizeMastery(rows,owner,now);
+ assert.deepEqual(p([]).recommendation,{version:"linear-path-v1",goal:"two_step",family:"addition",action:"practice",reason:"foundation_unchecked",variant:Math.floor(now/day)%60});
+ const first=evidence(70,now-day,{family:"addition"});
+ assert.equal(p([first]).recommendation.family,"multiplication");
+ const second=evidence(71,now-day,{family:"multiplication"});
+ assert.equal(p([first,second]).recommendation.reason,"build_skill");
+ assert.equal(p([first,second]).recommendation.family,"two_step");
+ assert.equal(p([first,second]).families.find(x=>x.family==="two_step").spacedPasses,0);
+ assert.equal(p([first,second]).families.find(x=>x.family==="two_step").nextDifficulty,"standard");
+ assert.deepEqual(p([evidence(72,now-day,{version:math.CHECK_VERSION})]).recommendation,p([]).recommendation);
+ assert.deepEqual(p([evidence(73,now-day,{family:"addition",user:"different-owner"})]).recommendation,p([]).recommendation);
+ assert.equal(p(Array(121).fill(first)),null);
+});
+test("observed prerequisite failures, matched error signatures and review timing drive advice",()=>{
+ const now=Date.now(), p=rows=>mastery.summarizeMastery(rows,owner,now).recommendation;
+ const failedAdd=evidence(80,now-2*day,{family:"addition",score:0});
+ const failedMult=evidence(81,now-0.1*day,{family:"multiplication",score:1});
+ const target=evidence(82,now-2*day,{score:1});target.metadata.observedError="coefficient_not_removed";
+ assert.equal(p([failedAdd,failedMult,target]).family,"addition");assert.equal(p([failedAdd,failedMult,target]).action,"review");
+ assert.equal(p([target]).family,"multiplication");assert.equal(p([target]).reason,"possible_foundation_gap");
+ assert.equal(p([target,failedMult]).reason,"foundation_retry");assert.equal(p([target,failedMult]).action,"practice");
+ const multiplication=evidence(83,now-day,{family:"multiplication"});
+ assert.equal(p([target,multiplication]).reason,"skill_retry");assert.equal(p([target,multiplication]).action,"review");
+ const due=evidence(84,now-8*day,{family:"addition"});
+ assert.equal(p([due]).reason,"foundation_refresh");assert.equal(p([due]).action,"review");
+ const staleTarget=evidence(85,now-8*day);
+ assert.equal(p([staleTarget]).reason,"skill_refresh");assert.equal(p([staleTarget]).action,"review");
+});
+test("recovery and challenge recommendations never inflate evidence or revoke earned challenge access",()=>{
+ const now=Date.now(), p=rows=>mastery.summarizeMastery(rows,owner,now);
+ const target=[evidence(90,now-5*day),evidence(91,now-3*day),evidence(92,now-day)];
+ assert.equal(p(target).recommendation.reason,"challenge");
+ assert.equal(p(target).families.find(x=>x.family==="addition").status,"not_yet_checked");
+ const fail=evidence(93,now-2*day,{family:"addition",score:1});
+ const withGap=p([...target,fail]);
+ assert.equal(withGap.recommendation.reason,"foundation_retry");assert.equal(withGap.families.find(x=>x.family==="two_step").nextDifficulty,"challenge");
+ const recovered=reviewEvidence(fail,now-day/2,2,"recovery");
+ const after=p([fail,recovered,evidence(94,now-day,{family:"multiplication"})]);
+ assert.equal(after.recommendation.family,"two_step");
+ assert.equal(after.families.find(x=>x.family==="addition").spacedPasses,0);
+ assert.equal(after.families.find(x=>x.family==="addition").nextDifficulty,"standard");
+});
+test("all 240 daily public starters are exact, in-family and rotate without model or student data",()=>{
+ for(const [family,challenge] of [["addition",false],["multiplication",false],["two_step",false],["two_step",true]]){
+  const examples=new Set();
+  for(let variant=0;variant<starters.STARTER_VARIANTS;variant++){
+   const q=starters.practiceStarter(family,challenge,variant);assert.ok(q);
+   assert.equal(math.equationFamily(q),family);assert.equal(grade.gradeExplicitLinearSolve(q,solve(q)).completedProblem,true);
+   if(challenge)assert.ok(Math.abs(Number(solve(q).split("=")[1]))>=11);
+   examples.add(q);
+  }
+  assert.equal(examples.size,60);
+ }
+ assert.equal(starters.practiceStarter("addition",false,60),null);
+ assert.equal(starters.practiceStarter("multiplication",true,0),null);
+ assert.equal(starters.practiceStarter("two_step",false,NaN),null);
+ const now=Date.now(), progress=mastery.summarizeMastery([],owner,now);
+ const next=pathPolicy.recommendPractice(progress.families,undefined,now+day);
+ assert.notEqual(next.variant,progress.recommendation.variant);
+ assert.equal(pathPolicy.recommendPractice([],undefined,now),null);
+});
+test("authenticated path response contains only bounded advisory fields, not private history",async()=>{
+ process.env.SUPABASE_SERVICE_ROLE_KEY="fixture-only";
+ const now=Date.now(), target=evidence(100,now-2*day,{score:1});target.metadata.observedError="coefficient_not_removed";
+ const f=fixture({history:[target]});const response=await f.progress();assert.equal(response.status,200);
+ const aggregate=await response.json();const rec=aggregate.recommendation;
+ assert.deepEqual(Object.keys(rec).sort(),["action","family","goal","reason","variant","version"]);
+ assert.equal(rec.family,"multiplication");assert.equal(rec.reason,"possible_foundation_gap");
+ for(const secret of [owner,target.id,target.session_id,"coefficient_not_removed","settledAt","questions","answers"])assert.ok(!JSON.stringify(rec).includes(secret));
+ assert.equal(response.headers.get("cache-control"),"private, no-store");
+});
+test("practice CTA uses only public starter, stays advisory and hides stale recommendations",()=>{
+ const page=fs.readFileSync("src/app/dashboard/page.tsx","utf8"), review=fs.readFileSync("src/components/DueReview.tsx","utf8"), ui=fs.readFileSync("src/components/PracticePath.tsx","utf8");
+ assert.match(page,/recommendation=\{masteryProgress.recommendation\?\?null\}/);
+ assert.match(review,/recommendation&&!refreshNeeded&&!pending&&!result/);
+ assert.match(review,/setResult\(data\);setRefreshNeeded\(true\)/);
+ assert.match(ui,/practiceStarter\(skill.family,recommendation.action==="challenge",recommendation.variant\)/);
+ assert.match(ui,/encodeURIComponent\(prompt\?\?""\)/);
+ assert.match(ui,/onReview\(skill.family\)/);
+ assert.match(ui,/does not change challenge eligibility/);
+ assert.doesNotMatch(ui,/fetch\(|localStorage|sessionStorage|service_role|openai/i);
+});
+test("rendered practice path provides an actionable review or practice link and rejects incompatible policy",()=>{
+ const React=nativeRequire("react"),{renderToStaticMarkup}=nativeRequire("react-dom/server");
+ const source=fs.readFileSync("src/components/PracticePath.tsx","utf8"), exp={};
+ const js=ts.transpileModule(source,{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022,jsx:ts.JsxEmit.ReactJSX}}).outputText;
+ new Function("exports","require",js)(exp,id=>id==="@/lib/practiceStarters"?starters:id==="next/link"?{default:({children,...props})=>React.createElement("a",props,children)}:nativeRequire(id));
+ const render=(progress,extra={})=>renderToStaticMarkup(React.createElement(exp.default,{recommendation:progress.recommendation,families:progress.families,busy:false,onReview:()=>{},...extra}));
+ const now=Date.now(), empty=mastery.summarizeMastery([],owner,now);
+ const html=render(empty);
+ assert.match(html,/Recommended next step/);assert.match(html,/href="\/demo\?reviewPrompt=Solve%20/);assert.match(html,/Practice this skill/);assert.ok(!html.includes(owner));
+ const due=mastery.summarizeMastery([evidence(101,now-8*day,{family:"addition"})],owner,now);
+ assert.match(render(due),/<button[^>]*>Start review<\/button>/);
+ assert.match(render(due,{busy:true}),/<button[^>]*disabled/);
+ assert.equal(render(empty,{recommendation:{...empty.recommendation,version:"unknown"}}),"");
+ assert.equal(render(empty,{recommendation:{...empty.recommendation,action:"unknown"}}),"");
+ assert.equal(render(empty,{recommendation:{...empty.recommendation,action:"review"}}),"");
+});

@@ -1,6 +1,7 @@
 // Server-derived, versioned practice evidence. No model or profile estimates.
 import { CHECK_PASSED, CHECK_REVIEW, CHECK_VERSION, EVIDENCE_VERSION, CHECK_TTL_MS, checkpointId, type EquationFamily, type CheckDifficulty } from "./independentCheck";
 import { REVIEW_VERSION, REVIEW_PASSED, REVIEW_RETRY, reviewId, isErrorPattern, ERROR_LABELS, type ErrorPattern } from "./reviewCheck";
+import { recommendPractice, type PracticeRecommendation } from "./practicePath";
 import type { SupabaseClient } from "@supabase/supabase-js";
 
 const DAY = 86_400_000;
@@ -19,7 +20,7 @@ export type FamilyProgress = {
   reviewDue:boolean; daysUntilReview:number|null; reviewKind:"retention"|"recovery"|null;
   reviewFocus:string|null; lastReview:"passed"|"recovery_passed"|"practice_needed"|null;
 };
-export type MasteryProgress = { families: FamilyProgress[]; legacyChecks: number };
+export type MasteryProgress = { families: FamilyProgress[]; legacyChecks: number; recommendation: PracticeRecommendation|null };
 export type EvidenceRow = { id: string; session_id: string|null; signal_type: string; created_at: string; metadata: unknown };
 export type ReviewAnchor={id:string;sessionId:string;family:EquationFamily;dueAt:number;kind:"retention"|"recovery";focus?:ErrorPattern};
 const isFamily = (v:unknown):v is EquationFamily => FAMILIES.includes(v as EquationFamily);
@@ -87,7 +88,8 @@ export function deriveMastery(rows: EvidenceRow[], userId: string, now: number):
       reviewDue,daysUntilReview:dueAt===null?null:Math.max(0,Math.ceil((dueAt-now)/DAY)),reviewKind,
       reviewFocus:recoveryFocus?ERROR_LABELS[recoveryFocus]:null,lastReview};
   });
-  return {progress:{families,legacyChecks},anchors};
+  const recommendation=recommendPractice(families,anchors.find(a=>a.family==="two_step"&&a.kind==="recovery")?.focus,now);
+  return {progress:{families,legacyChecks,recommendation},anchors};
 }
 export function summarizeMastery(rows:EvidenceRow[],userId:string,now:number):MasteryProgress|null{
   return deriveMastery(rows,userId,now)?.progress??null;
