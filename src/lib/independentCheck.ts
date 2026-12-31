@@ -2,7 +2,10 @@
 import { createHash, randomInt } from "node:crypto";
 import { equationsEquivalent, gradeExplicitLinearSolve } from "./equationGrading";
 
-export const CHECK_VERSION = "linear-check-v1";
+export const CHECK_VERSION = "linear-check-v1"; // stable checkpoint ID namespace and legacy format
+export const EVIDENCE_VERSION = "linear-check-v2";
+export type EquationFamily = "addition" | "multiplication" | "two_step";
+export type CheckDifficulty = "standard" | "challenge";
 export const CHECK_PENDING = "independent_linear_pending_v1";
 export const CHECK_PASSED = "independent_linear_passed_v1";
 export const CHECK_REVIEW = "independent_linear_review_v1";
@@ -25,7 +28,14 @@ export function eligibleSource(problem: string, answer: string): boolean {
   return gradeExplicitLinearSolve(problem,answer)?.completedProblem === true;
 }
 
-export function generateIndependentQuestions(source: string, answer: string, seed = randomInt(0, 1000000)): string[] | null {
+export function equationFamily(source: string): EquationFamily | null {
+  const m = source.trim().replace(/^solve(?:\s+for\s+[xy])?\s*:?\s+/i,"").replace(/\.$/,"").replace(/\s+/g,"").match(/^([+-]?\d{0,6})([xy])([+-]\d{1,6})?=([+-]?\d{1,6})$/);
+  if(!m)return null;
+  const a=m[1]===""||m[1]==="+"?1:m[1]==="-"?-1:Number(m[1]), b=Number(m[3]??0);
+  return a===0||a===1&&b===0?null:a===1?"addition":b===0?"multiplication":"two_step";
+}
+
+export function generateIndependentQuestions(source: string, answer: string, seed = randomInt(0, 1000000), difficulty: CheckDifficulty = "standard"): string[] | null {
   if (!eligibleSource(source,answer)) return null;
   const original = source.trim().replace(/^solve(?:\s+for\s+[xy])?\s*:?\s+/i,"").replace(/\.$/,"");
   const m = original.replace(/\s+/g,"").match(/^([+-]?\d{0,6})([xy])([+-]\d{1,6})?=([+-]?\d{1,6})$/);
@@ -34,14 +44,14 @@ export function generateIndependentQuestions(source: string, answer: string, see
   const variable = m[2], b = Number(m[3] ?? 0);
   const questions: string[] = [];
   const chosen: string[] = [];
-  const roots = [-9,-7,-5,-4,-3,-2,2,3,4,5,7,9];
+  const roots = difficulty==="challenge"?[-23,-19,-17,-13,-11,-10,10,11,13,17,19,23]:[-9,-7,-5,-4,-3,-2,2,3,4,5,7,9];
   for (let i=0;i<roots.length && questions.length<2;i++) {
     const root=roots[(seed+i)%roots.length];
     const index=questions.length;
     // Different signs and coefficients on the second problem test transfer
     // without changing the assessed operation family.
-    const ca=a===1?1:(index===0?(a<0?-1:1):(a<0?1:-1))*(2+(seed+i)%5);
-    const cb=b===0?0:(index===0?(b<0?-1:1):(b<0?1:-1))*(2+(seed+i)%7);
+    const ca=a===1?1:(index===0?(a<0?-1:1):(a<0?1:-1))*((difficulty==="challenge"?7:2)+(seed+i)%5);
+    const cb=b===0?0:(index===0?(b<0?-1:1):(b<0?1:-1))*((difficulty==="challenge"?10:2)+(seed+i)%7);
     const cc=ca*root+cb;
     const equation=`${ca===1?"":ca}${variable}${cb>0?` + ${cb}`:cb<0?` - ${-cb}`:""} = ${cc}`;
     const problem=`Solve ${equation}.`;

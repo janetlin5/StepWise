@@ -8,8 +8,8 @@ import HelpFeedbackButton from "@/components/HelpFeedbackButton";
 import { supabase } from "@/lib/supabaseClient";
 import {
   createDefaultLearningProfile,
-  loadLearningProfile,
 } from "@/lib/learningProfile";
+import type { MasteryProgress } from "@/lib/masteryEvidence";
 import type { LearningProfile } from "@/lib/learningProfile";
 
 type ActiveLearningSession = {
@@ -41,46 +41,50 @@ export default function DashboardPage() {
     useState<ActiveLearningSession | null>(null);
   const [sessionLoaded, setSessionLoaded] = useState(false);
 
+  const [masteryProgress,setMasteryProgress]=useState<MasteryProgress|null>(null);
+  const [masteryLoaded,setMasteryLoaded]=useState(false);
+
   useEffect(() => {
-    setLearningProfile(loadLearningProfile());
-
-    supabase.auth.getSession().then(async ({ data: sessionData }) => {
-      const userId = sessionData.session?.user.id;
-
-      if (!userId) {
-        setSessionLoaded(true);
-        return;
-      }
-
-      const [{ data: profileRow }, { data: activeSessionRow }] = await Promise.all([
-        supabase
-          .from("learning_profiles")
-          .select("profile")
-          .eq("user_id", userId)
-          .maybeSingle(),
-        supabase
-          .from("learning_sessions")
-          .select(
-            "id, topic, subtopic, status, current_problem, pinned_problem, summary, started_at, last_message_at, updated_at"
-          )
-          .eq("user_id", userId)
-          .eq("status", "active")
-          .order("last_message_at", { ascending: false, nullsFirst: false })
-          .order("updated_at", { ascending: false })
-          .limit(1)
-          .maybeSingle(),
-      ]);
-
-      if (profileRow?.profile) {
-        setLearningProfile({
-          ...createDefaultLearningProfile(),
-          ...(profileRow.profile as Partial<LearningProfile>),
-        });
-      }
-
-      setActiveSession((activeSessionRow as ActiveLearningSession | null) ?? null);
-      setSessionLoaded(true);
+    let active=true, generation=0;
+    let timer: ReturnType<typeof setTimeout>|undefined;
+    let controller: AbortController|undefined;
+    // Defer network work outside the auth callback; discard stale account results.
+    const load=(session: {user:{id:string};access_token:string}|null)=>{
+      const current=++generation;
+      controller?.abort();controller=new AbortController();
+      if(timer)clearTimeout(timer);
+      setLearningProfile(createDefaultLearningProfile());
+      setActiveSession(null);setSessionLoaded(false);
+      setMasteryProgress(null);setMasteryLoaded(false);
+      if(!session){setSessionLoaded(true);setMasteryLoaded(true);return;}
+      const userId=session.user.id, controllerForRequest=controller, signal=controller.signal;
+      timer=setTimeout(async()=>{
+        try {
+          // Progress latency must not block the ordinary dashboard.
+          const timeout=setTimeout(()=>controllerForRequest.abort(),8000);
+          void fetch("/api/mastery-check",{headers:{Authorization:`Bearer ${session.access_token}`},cache:"no-store",signal})
+            .then(async response=>response.ok?await response.json():null)
+            .then(progressResponse=>{if(active&&current===generation&&progressResponse&&Array.isArray(progressResponse.families))setMasteryProgress(progressResponse);})
+            .catch(()=>null)
+            .finally(()=>{clearTimeout(timeout);if(active&&current===generation)setMasteryLoaded(true);});
+          const [profileResult,sessionResult]=await Promise.all([
+            supabase.from("learning_profiles").select("profile").eq("user_id",userId).maybeSingle(),
+            supabase.from("learning_sessions").select("id, topic, subtopic, status, current_problem, pinned_problem, summary, started_at, last_message_at, updated_at")
+              .eq("user_id",userId).eq("status","active").order("last_message_at",{ascending:false,nullsFirst:false})
+              .order("updated_at",{ascending:false}).limit(1).maybeSingle(),
+          ]);
+          if(!active||current!==generation)return;
+          if(profileResult.data?.profile)setLearningProfile({...createDefaultLearningProfile(),...(profileResult.data.profile as Partial<LearningProfile>)});
+          setActiveSession((sessionResult.data as ActiveLearningSession|null)??null);
+        }catch{/* unavailable is distinct from no evidence */}
+        finally{if(active&&current===generation)setSessionLoaded(true);}
+      },0);
+    };
+    const {data:{subscription}}=supabase.auth.onAuthStateChange((event,session)=>{
+      if(!active)return;
+      if(event==="INITIAL_SESSION"||event==="SIGNED_IN"||event==="SIGNED_OUT"||event==="USER_UPDATED")load(session);
     });
+    return ()=>{active=false;generation++;subscription.unsubscribe();controller?.abort();if(timer)clearTimeout(timer);};
   }, []);
 
   const recentProblem = learningProfile.problemHistory[0];
@@ -129,8 +133,7 @@ export default function DashboardPage() {
     personalizationPhase
   );
   const reviewPlan = buildReviewPlan(learningProfile, personalizationPhase);
-  const strengths = buildStrengths(learningProfile, personalizationPhase);
-  const visibleStrengths = strengths.slice(0, 2);
+  const visibleTopics = Array.from(new Set(learningProfile.recentConcepts.filter(Boolean))).slice(0,2);
   const recentLearningItems = learningProfile.problemHistory.slice(0, 2);
   const lastActiveLabel = activeSession
     ? formatRelativeTime(activeSession.last_message_at || activeSession.updated_at)
@@ -303,15 +306,11 @@ export default function DashboardPage() {
 
           <section className="rounded-[2rem] bg-white/60 p-5 sm:p-6">
             <h2 className="text-base font-bold text-slate-950">
-              {personalizationPhase === "established"
-                ? "Progress notes"
-                : personalizationPhase === "early"
-                  ? "Recent topics"
-                  : "Your tutor will learn with you"}
+              Recent practice topics
             </h2>
             {personalizationPhase !== "new" && (
               <div className="mt-4 flex flex-wrap gap-2">
-                {visibleStrengths.map((strength) => (
+                {visibleTopics.map((strength) => (
                   <span
                     key={strength}
                     className="rounded-full bg-cyan-50 px-3 py-1.5 text-xs font-semibold text-cyan-800"
@@ -322,15 +321,28 @@ export default function DashboardPage() {
               </div>
             )}
             <p className="mt-4 text-sm leading-6 text-slate-500">
-              {personalizationPhase === "new"
-                ? "As you practice, StepWise will begin noticing what support helps."
-                : personalizationPhase === "early"
-                  ? "Keep going. Patterns will become clearer after a few sessions."
-                  : learningProfile.lastReflection ||
-                    "As you work, StepWise will surface small progress notes here."}
+              Topics reflect guided practice, not verified mastery.
             </p>
           </section>
         </div>
+
+        <section className="mt-5 rounded-[2rem] bg-white p-5 shadow-sm shadow-slate-200/60 sm:p-6" aria-label="Verified practice progress">
+          <h2 className="text-xl font-bold text-slate-950">Verified practice progress</h2>
+          <p className="mt-2 text-sm text-slate-600">Checks on fresh equations count separately from guided tutoring. Three successful checks at least 24 hours apart unlock a harder check within that skill.</p>
+          {!masteryLoaded ? <p role="status" className="mt-3 text-sm text-slate-500">Loading verified progress…</p> : !masteryProgress ? <p className="mt-3 text-sm text-slate-500">Verified progress is not available right now.</p> : <>
+            <div className="mt-4 grid gap-3 sm:grid-cols-3">
+              {masteryProgress.families.map(item=><article key={item.family} className="rounded-2xl border border-slate-200 p-4">
+                <h3 className="font-semibold text-slate-900">{item.label}</h3>
+                <p className="mt-2 text-sm font-medium text-cyan-800">{{
+                  not_yet_checked:"Not checked yet",building:"Building evidence",review_needed:"Review recommended",consistent:"Consistent recent checks",review_due:"Refresh due"
+                }[item.status]}</p>
+                <p className="mt-1 text-sm text-slate-600">{Math.min(item.spacedPasses,3)} of 3 spaced passes{item.nextDifficulty==="challenge"?" · Challenge available":""}</p>
+              </article>)}
+            </div>
+            {masteryProgress.legacyChecks>0&&<p className="mt-3 text-xs text-slate-500">{masteryProgress.legacyChecks} earlier check(s) are preserved but do not establish a skill-specific result.</p>}
+            <p className="mt-3 text-xs text-slate-500">Evidence uses the last 30 days; a check after seven days refreshes the result. A check measures answers, not whether you had outside help.</p>
+          </>}
+        </section>
 
         <div
           className={`mt-5 grid gap-5 ${
@@ -448,10 +460,6 @@ function buildReviewPlan(
     profile.setupMistakes[0] ||
     profile.conceptualMisunderstandings[0];
   const keyIdea =
-    profile.strongSkills[0] ||
-    profile.skillMastery.find(
-      (skill) => skill.level === "steady" || skill.level === "strong"
-    )?.skill ||
     recentProblem?.problemType ||
     profile.recentConcepts[0];
   const subject =
@@ -569,41 +577,6 @@ function buildRecommendation(
     title: "Start with a real homework problem",
     description: "Upload a worksheet or paste a question to begin.",
   };
-}
-
-function buildStrengths(
-  profile: LearningProfile,
-  phase: "new" | "early" | "established"
-) {
-  if (phase === "new") {
-    return [
-      "Insights will appear here",
-      "Progress builds as you practice",
-      "Your tutor learns what support helps",
-    ];
-  }
-
-  if (phase === "early") {
-    return profile.recentConcepts.length
-      ? profile.recentConcepts.slice(0, 2)
-      : ["Recent topics will appear here"];
-  }
-
-  const strengths = [
-    ...profile.strongSkills,
-    ...profile.skillMastery
-      .filter((skill) => skill.level === "steady" || skill.level === "strong")
-      .map((skill) => skill.skill),
-    ...profile.recentConcepts.slice(0, 2),
-  ];
-  const uniqueStrengths = Array.from(new Set(strengths.filter(Boolean))).slice(
-    0,
-    4
-  );
-
-  return uniqueStrengths.length
-    ? uniqueStrengths
-    : ["Problem setup", "Step-by-step reasoning", "Asking for help early"];
 }
 
 function formatRelativeTime(dateString: string) {

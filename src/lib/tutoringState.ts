@@ -222,7 +222,7 @@ export function summarizeLearningMemory(profile?: Partial<LearningProfile>) {
   const memoryParts = [
     profile.currentSubject ? `Current subject: ${cap(profile.currentSubject)}` : "",
     profile.strongSkills?.length
-      ? `Strong skills: ${capList(profile.strongSkills)}`
+      ? `Historical practice labels (not verified mastery): ${capList(profile.strongSkills)}`
       : "",
     profile.conceptsNeedingReinforcement?.length
       ? `Needs reinforcement: ${capList(profile.conceptsNeedingReinforcement)}`
@@ -246,7 +246,7 @@ export function summarizeLearningMemory(profile?: Partial<LearningProfile>) {
       ? `Recent problem pattern: ${cap(profile.problemHistory[0].problemType ?? "")} (${cap(profile.problemHistory[0].topic ?? "")})`
       : "",
     profile.independenceLevel
-      ? `Independence level: ${cap(profile.independenceLevel)}`
+      ? `Historical support preference (not verified independence): ${cap(profile.independenceLevel)}`
       : "",
     profile.lastReflection ? `Recent reflection: ${cap(profile.lastReflection)}` : "",
     profile.pacingPreference ? `Pacing: ${cap(profile.pacingPreference)}` : "",

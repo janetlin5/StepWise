@@ -832,7 +832,7 @@ function AccountTutor({ expectedUserId }: { expectedUserId: string }) {
   const [attemptCount, setAttemptCount] = useState(0);
   const [incorrectAttempts, setIncorrectAttempts] = useState(0);
   const [verifiedProblemComplete, setVerifiedProblemComplete] = useState(false);
-  const [independentCheck, setIndependentCheck] = useState<{ sessionId: string; source: string; status: "offer" | "pending" | "passed" | "review" | "expired"; questions?: string[]; score?: number } | null>(null);
+  const [independentCheck, setIndependentCheck] = useState<{ sessionId: string; source: string; status: "offer" | "pending" | "passed" | "review" | "expired"; questions?: string[]; score?: number; difficulty?: "standard" | "challenge" } | null>(null);
   const [checkAnswers, setCheckAnswers] = useState(["",""]);
   const [checkNotice, setCheckNotice] = useState("");
   // Only hold the latest turn's optional practice action in component memory.
@@ -1236,12 +1236,6 @@ function AccountTutor({ expectedUserId }: { expectedUserId: string }) {
     }
     if (learningProfile.conceptsNeedingReinforcement[0]) {
       return `${learningProfile.conceptsNeedingReinforcement[0]} may need a slower step.`;
-    }
-    if (learningProfile.strongSkills[0]) {
-      return `${learningProfile.strongSkills[0]} is becoming more steady.`;
-    }
-    if (reasoningChecksPassed > 0) {
-      return "Your reasoning checks are getting stronger.";
     }
     if (learningProfile.recentConcepts[0]) {
       return `Recently practiced ${learningProfile.recentConcepts[0].toLowerCase()}.`;
@@ -2338,7 +2332,7 @@ function AccountTutor({ expectedUserId }: { expectedUserId: string }) {
       const data = await response.json();
       if (!response.ok || data.safetyNotice) throw new Error(data.message || "The check could not be completed.");
       if (!["pending","passed","review","expired"].includes(data.status)) throw new Error("Unexpected checkpoint response.");
-      setIndependentCheck({...context,status:data.status,questions:data.questions,score:data.score});
+      setIndependentCheck({...context,status:data.status,questions:data.questions,score:data.score,difficulty:data.difficulty});
       if (data.status!=="pending") setCheckAnswers(["",""]);
     } catch(error) {
       setCheckNotice(getFriendlyClientError(error,"The independent check was unavailable. Try again."));
@@ -2666,9 +2660,6 @@ function AccountTutor({ expectedUserId }: { expectedUserId: string }) {
       learningProfile.formulaConfusions[0]
         ? `formula support: ${learningProfile.formulaConfusions[0]}`
         : "",
-      learningProfile.independenceLevel
-        ? `independence: ${learningProfile.independenceLevel}`
-        : "",
     ]
       .filter(Boolean)
       .join("; ");
@@ -2976,10 +2967,10 @@ function AccountTutor({ expectedUserId }: { expectedUserId: string }) {
                   </div>
                   <div className="rounded-2xl bg-white px-3 py-2 shadow-sm">
                     <span className="font-semibold text-slate-700">
-                      Independence
+                      Learning approach
                     </span>
                     <p className="mt-0.5 text-slate-500">
-                      {learningProfile.independenceLevel.replace("_", " ")}
+                      Guided practice
                     </p>
                   </div>
                 </div>
@@ -3334,6 +3325,7 @@ function AccountTutor({ expectedUserId }: { expectedUserId: string }) {
                         <button type="button" disabled={isTutorRequestPending||isThinking||isLoadingHistory} onClick={()=>void requestIndependentCheck("start")} className="mt-3 rounded-full bg-cyan-700 px-4 py-2 font-semibold text-white disabled:opacity-50">Start independent check</button>
                       </>}
                       {independentCheck.status==="pending" && <>
+                        {independentCheck.difficulty==="challenge" && <p className="mt-1 text-cyan-800 font-medium">Challenge check: you have consistent recent results for this skill.</p>}
                         <p className="mt-1">Enter both final equations without tutor help. You have one scored submission.</p>
                         {independentCheck.questions?.map((question,index)=><label key={index} className="mt-3 block">
                           <span className="block font-medium">{question}</span>

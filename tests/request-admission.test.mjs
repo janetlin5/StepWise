@@ -60,7 +60,7 @@ test('malformed authorization, declared size and compression rejected before any
  assert.equal(api.preflightRequest(request({authorization:'Bearer test-token','content-encoding':'identity'}),'demo-help',{}),null);
 });
 test('all guarded routes run admission before reading bodies, auth or provider work; account check after verified authentication',()=>{
- for(const [name,method] of [['demo-help','POST'],['analyze-homework','POST'],['assignments','POST'],['feedback','POST'],['conversations','GET'],['conversations','PATCH'],['preview-health','GET']]){
+ for(const [name,method] of [['mastery-check','GET'],['mastery-check','POST'],['demo-help','POST'],['analyze-homework','POST'],['assignments','POST'],['feedback','POST'],['conversations','GET'],['conversations','PATCH'],['preview-health','GET']]){
   const source=fs.readFileSync('src/app/api/'+name+'/route.ts','utf8');
   const start=source.indexOf('export async function '+method+'('),end=source.indexOf('export async function ',start+1);
   const body=source.slice(start,end<0?undefined:end);
@@ -73,6 +73,7 @@ test('all guarded routes run admission before reading bodies, auth or provider w
 
 test('approved account limits are exact while network and body ceilings remain unchanged',()=>{
  assert.deepEqual(api.REQUEST_LIMITS,{
+  'mastery-progress':{network:60,account:12,bytes:0},
   'mastery-check':{network:60,account:6,bytes:8000},
   'demo-help':{network:120,account:15,bytes:256000},
   'analyze-homework':{network:60,account:5,bytes:4400000},

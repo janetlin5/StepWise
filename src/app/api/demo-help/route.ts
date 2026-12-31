@@ -656,7 +656,6 @@ export async function POST(request: Request) {
         hints: problemMemory.hintsUsed,
         mistakes: problemMemory.mistakesMade.slice(0, 3),
         completed: problemMemory.completionStatus,
-        independent: problemMemory.solvedIndependently,
         example: problemMemory.extractedText.slice(0, 120),
       })) ?? [];
     const compactSignals = compactTutoringSignals(tutoringSignals);

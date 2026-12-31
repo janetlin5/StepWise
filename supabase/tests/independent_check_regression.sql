@@ -35,11 +35,29 @@ do $$ declare affected integer; begin
   if affected<>0 then raise exception 'replayed submission changed evidence'; end if;
   if not exists(select 1 from public.learning_signals where id='f0000000-0000-5000-8000-000000000071' and signal_type='independent_linear_passed_v1' and metadata='{"version":"linear-check-v1","score":2}'::jsonb) then raise exception 'terminal evidence incorrect'; end if;
 end $$;
+
+-- Versioned evidence is compatible with existing schema and legacy rows.
+insert into public.learning_sessions(id,user_id) values
+ ('e0000000-0000-4000-8000-000000000073','a0000000-0000-4000-8000-000000000071'),
+ ('e0000000-0000-4000-8000-000000000074','a0000000-0000-4000-8000-000000000072');
+insert into public.learning_signals(id,user_id,session_id,signal_type,metadata,created_at) values
+ ('f0000000-0000-5000-8000-000000000073','a0000000-0000-4000-8000-000000000071','e0000000-0000-4000-8000-000000000073','independent_linear_review_v1',
+ '{"version":"linear-check-v2","score":1,"family":"two_step","difficulty":"standard","settledAt":"2026-12-30T00:01:00Z"}','2026-12-30T00:00:00Z'),
+ ('f0000000-0000-5000-8000-000000000074','a0000000-0000-4000-8000-000000000072','e0000000-0000-4000-8000-000000000074','independent_linear_pending_v1',
+ '{"version":"linear-check-v2","family":"addition","difficulty":"standard","questions":["Solve x+2=3.","Solve x-5=7."]}','2026-12-30T00:00:00Z');
+do $$ begin
+  if (select count(*) from public.learning_signals where user_id='a0000000-0000-4000-8000-000000000071'
+      and signal_type in ('independent_linear_passed_v1','independent_linear_review_v1')
+      and metadata->>'version'='linear-check-v2' and created_at>='2026-12-01T00:00:00Z')<>1 then
+    raise exception 'versioned owner evidence query mismatch'; end if;
+  if exists(select 1 from public.learning_signals where id='f0000000-0000-5000-8000-000000000073' and (metadata ? 'questions' or metadata ? 'answers')) then
+    raise exception 'terminal evidence retained answers or questions'; end if;
+end $$;
 reset role;
 set local role authenticated;
 select set_config('request.jwt.claim.sub','a0000000-0000-4000-8000-000000000072',true);
 do $$ begin
-  if exists(select 1 from public.learning_signals where id='f0000000-0000-5000-8000-000000000071') then raise exception 'cross-owner read'; end if;
+  if exists(select 1 from public.learning_signals where id in ('f0000000-0000-5000-8000-000000000071','f0000000-0000-5000-8000-000000000073')) then raise exception 'cross-owner read'; end if;
 end $$;
 reset role;
 rollback;

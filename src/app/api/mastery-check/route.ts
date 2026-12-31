@@ -3,7 +3,9 @@ import { preflightRequest, admitVerifiedAccount } from "@/lib/requestAdmission";
 import { paidAiAllowed } from "@/lib/deploymentIsolation";
 import { createSupabaseServerClient, getAuthenticatedUser, getBearerToken, getTutorEligibility } from "@/lib/usageLimits";
 import { containsDirectIdentifier, hasExplicitDistress, tutorRequestNotice, PRIVACY_NOTICE, DISTRESS_NOTICE } from "@/lib/studentSafety";
-import { CHECK_VERSION, CHECK_TYPES, CHECK_PENDING, CHECK_PASSED, CHECK_REVIEW, CHECK_TTL_MS, checkpointId, sourceFingerprint, eligibleSource, generateIndependentQuestions, scoreIndependentQuestions } from "@/lib/independentCheck";
+import { CHECK_VERSION, EVIDENCE_VERSION, equationFamily, CHECK_TYPES, CHECK_PENDING, CHECK_PASSED, CHECK_REVIEW, CHECK_TTL_MS, checkpointId, sourceFingerprint, eligibleSource, generateIndependentQuestions, scoreIndependentQuestions } from "@/lib/independentCheck";
+
+import { readMasteryProgress } from "@/lib/masteryEvidence";
 
 export const dynamic = "force-dynamic";
 const uuid=/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -31,15 +33,15 @@ export async function POST(request:Request) {
     if(sessionError)return unavailable();
     if(!session)return json({message:"Tutoring session not found."},404);
     const present=(row: { signal_type:string;metadata:unknown;created_at:string })=>{
-      const meta=row.metadata as {version?:string;questions?:string[];score?:number};
-      if(meta?.version!==CHECK_VERSION||!CHECK_TYPES.includes(row.signal_type as typeof CHECK_TYPES[number]))return unavailable();
+      const meta=row.metadata as {version?:string;questions?:string[];score?:number;family?:string;difficulty?:string};
+      if((meta?.version!==CHECK_VERSION&&meta?.version!==EVIDENCE_VERSION)||!CHECK_TYPES.includes(row.signal_type as typeof CHECK_TYPES[number]))return unavailable();
       if(row.signal_type!==CHECK_PENDING){
         if(typeof meta.score!=="number"||![0,1,2].includes(meta.score)||(meta.score===2)!==(row.signal_type===CHECK_PASSED))return unavailable();
-        return json({status:row.signal_type===CHECK_PASSED?"passed":"review",score:meta.score,total:2});
+        return json({status:row.signal_type===CHECK_PASSED?"passed":"review",score:meta.score,total:2,...(meta.version===EVIDENCE_VERSION?{family:meta.family,difficulty:meta.difficulty}:{})});
       }
       if(Date.now()-Date.parse(row.created_at)>CHECK_TTL_MS)return json({status:"expired",message:"This check expired. Continue practicing in a new tutoring session."});
       if(!Array.isArray(meta.questions)||meta.questions.length!==2)return unavailable();
-      return json({status:"pending",questions:meta.questions});
+      return json({status:"pending",questions:meta.questions,...(meta.version===EVIDENCE_VERSION?{family:meta.family,difficulty:meta.difficulty}:{})});
     };
     const {data:existing,error:readError}=await load();
     if(readError)return unavailable();
@@ -55,10 +57,14 @@ export async function POST(request:Request) {
         if(existing.metadata?.sourceTurn!==last.id||existing.metadata?.pinHash!==pinHash)return json({message:"The tutoring context changed. Start a new chat for another check."},409);
         return present(existing);
       }
-      const questions=generateIndependentQuestions(source,last.content);if(!questions)return unavailable();
+      const family=equationFamily(source);if(!family)return unavailable();
+      // Fail to standard on unavailable history; never advance on incomplete evidence.
+      const progress=await readMasteryProgress(db,user.id).catch(()=>null);
+      const difficulty=progress?.families.find(p=>p.family===family)?.nextDifficulty??"standard";
+      const questions=generateIndependentQuestions(source,last.content,undefined,difficulty);if(!questions)return unavailable();
       const {data:created,error:insertError}=await db.from("learning_signals").insert({
         id,user_id:user.id,session_id:sessionId,signal_type:CHECK_PENDING,topic:"Algebra",skill:"Linear equations",
-        metadata:{version:CHECK_VERSION,questions,sourceTurn:last.id,pinHash}
+        metadata:{version:EVIDENCE_VERSION,questions,sourceTurn:last.id,pinHash,family,difficulty}
       }).select("id,signal_type,metadata,created_at").single();
       if(!insertError&&created)return present(created);
       // Concurrent starts share the same primary key; do not create a second row.
@@ -76,16 +82,37 @@ export async function POST(request:Request) {
     if(containsDirectIdentifier(answers))return json({message:PRIVACY_NOTICE},400);
     const notice=tutorRequestNotice(...answers);if(notice)return json({message:notice,safetyNotice:true});
     const questions=existing.metadata?.questions;
-    if(existing.metadata?.version!==CHECK_VERSION||!Array.isArray(questions)||questions.some((q:unknown)=>typeof q!=="string"))return unavailable();
+    const version=existing.metadata?.version;
+    if((version!==CHECK_VERSION&&version!==EVIDENCE_VERSION)||!Array.isArray(questions)||questions.some((q:unknown)=>typeof q!=="string"))return unavailable();
+    const family=equationFamily(source), difficulty=existing.metadata?.difficulty;
+    if(version===EVIDENCE_VERSION&&(!family||existing.metadata?.family!==family||!["standard","challenge"].includes(difficulty)||questions.some((q:string)=>equationFamily(q)!==family)))return unavailable();
     const score=scoreIndependentQuestions(questions,answers);
     if(score===null)return json({message:"Enter each answer as an equation, such as x = 2."},400);
     // Atomic compare-and-set: one scored submission, even under concurrent POSTs.
-    // Store only version and aggregate result, never answers or question text.
+    // Capture the operation family, tier and settlement time, never answers or question text.
+    const settledAt=new Date().toISOString();
+    if(Date.parse(settledAt)-Date.parse(existing.created_at)>CHECK_TTL_MS)return present(existing);
+    const metadata=version===EVIDENCE_VERSION?{version,score,family,difficulty,settledAt}:{version,score};
     const {data:saved,error:saveError}=await db.from("learning_signals").update({
-      signal_type:score===2?CHECK_PASSED:CHECK_REVIEW,metadata:{version:CHECK_VERSION,score}
+      signal_type:score===2?CHECK_PASSED:CHECK_REVIEW,metadata
     }).eq("id",id).eq("user_id",user.id).eq("session_id",sessionId).eq("signal_type",CHECK_PENDING).select("id,signal_type,metadata,created_at").maybeSingle();
     if(saveError)return unavailable();
     if(saved)return present(saved);
     const again=await load();return !again.error&&again.data?present(again.data):unavailable();
   }catch(error){if(error instanceof ApiInputError)return json({message:error.message},error.status);return unavailable();}
+}
+
+export async function GET(request:Request) {
+  const admission=preflightRequest(request,"mastery-progress");if(admission)return admission;
+  try {
+    if(!isAllowedRequestOrigin(request))return json({message:"Invalid request origin."},403);
+    if(!paidAiAllowed(process.env))return unavailable();
+    const token=getBearerToken(request);const user=await getAuthenticatedUser(token);
+    if(!token||!user||user.is_anonymous)return json({message:"Sign in with an approved account."},401);
+    if(!await getTutorEligibility(token))return json({message:"Tutoring access is not currently approved."},403);
+    const limited=admitVerifiedAccount("mastery-progress",user.id);if(limited)return limited;
+    if(!process.env.SUPABASE_SERVICE_ROLE_KEY)return unavailable();
+    const progress=await readMasteryProgress(createSupabaseServerClient(token),user.id);
+    return progress?json(progress):unavailable();
+  }catch{return unavailable();}
 }
