@@ -483,7 +483,7 @@ export async function POST(request: Request) {
         const storedPin = session?.pinned_problem ?? session?.current_problem;
         storedPracticePin = !sessionReadError && typeof storedPin === "string" ? storedPin.trim() : null;
         worksheetContext = worksheetContext ?? getStoredWorksheetContext(session);
-      } catch (error) {
+      } catch {
         console.error("Worksheet context load error:");
         if (targetedRequest) throw new ApiInputError("Unable to verify the active practice context. Please try again.", 503);
       }
@@ -576,7 +576,7 @@ export async function POST(request: Request) {
           conversationHistory,
         }).then(
           (session) => ({ ok: true as const, sessionId: session.sessionId }),
-          (error: unknown) => {
+          () => {
             console.error("Learning session start error:");
             return { ok: false as const };
           }
@@ -589,7 +589,7 @@ export async function POST(request: Request) {
           clientProfile: learningProfile,
         }).then(
           (retrievedMemory) => ({ ok: true as const, retrievedMemory }),
-          (error: unknown) => {
+          () => {
             console.error("Learning memory retrieval error:");
             return { ok: false as const };
           }
@@ -674,7 +674,7 @@ export async function POST(request: Request) {
         // Keywords and single-turn error signatures are not recurring misconceptions.
         mistakePatterns: [],
         conversationHistory,
-      }) : Promise.resolve()).catch((error: unknown) => {
+      }) : Promise.resolve()).catch(() => {
         saved = false;
         console.error("Learning memory save error:");
       });
@@ -781,7 +781,7 @@ export async function POST(request: Request) {
             saved = false;
             console.error("Conversation thread fallback save error:");
           }
-        } catch (error) {
+        } catch {
           saved = false;
           console.error("Conversation message save error:");
         }

@@ -131,7 +131,7 @@ export async function GET(request: Request) {
     return NextResponse.json({
       conversations: (data ?? []).map(normalizeSessionRow),
     },{headers:{"Cache-Control":"private, no-store"}});
-  } catch (error) {
+  } catch {
     console.warn("Conversations API error:");
 
     return NextResponse.json(

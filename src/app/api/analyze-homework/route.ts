@@ -471,7 +471,7 @@ ${exactCheck ? "Extract the original problem only. Do not solve or evaluate answ
           cropRegion,
           mode,
         });
-      } catch (error) {
+      } catch {
         console.error("Worksheet context save error:");
       }
     }

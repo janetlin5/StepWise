@@ -128,7 +128,6 @@ export async function retrieveLearningMemory({
   accessToken,
   currentProblem,
   studentMessage,
-  clientProfile: _untrustedClientProfile,
 }: {
   userId: string;
   accessToken: string | null;
