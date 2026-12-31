@@ -70,6 +70,7 @@ type HomeworkAnalysisResponse = {
 
 type TutorHelpResponse = {
   safetyNotice?: boolean;
+  guidedExample?: boolean;
   activeWorksheetProblem?: string;
   currentProblem?: string;
   independentCheckAvailable?: boolean;
@@ -2393,6 +2394,7 @@ function AccountTutor({ expectedUserId }: { expectedUserId: string }) {
             ...options,
             tutoringSignals: {
               ...currentTutoringSignals,
+              hintRequests: currentTutoringSignals.hintRequests + (mode === "hint" ? 1 : 0),
               activeConfusionSignal: isTutorConfusion(studentMessage),
               completionSignal: false,
               fullAttemptSignal: mode === "check_work",
@@ -2444,6 +2446,7 @@ function AccountTutor({ expectedUserId }: { expectedUserId: string }) {
             setIsSavingTutorResponse(isLoggedIn);
             applyWorksheetPin(worksheetPin);
             rememberLearningEvent(mode, studentMessage, undefined, text, { activeWorksheetProblem: worksheetPin });
+            if (mode === "hint") setHintRequests(count => count + 1);
             setLastTutorMode(mode);
           },
         });
@@ -2512,7 +2515,8 @@ function AccountTutor({ expectedUserId }: { expectedUserId: string }) {
         if (verdict !== "correct") setIncorrectAttempts((count) => count + 1);
       }
       addMessage("assistant", tutorMessage);
-      if (!data.targetedPractice) rememberLearningEvent(mode, studentMessage, undefined, tutorMessage, data);
+      if (!data.targetedPractice && !data.guidedExample) rememberLearningEvent(mode, studentMessage, undefined, tutorMessage, data);
+      if (mode === "hint") setHintRequests(count => count + 1);
       setLastTutorMode(mode);
       syncInteractionUsage(data);
       if (isLoggedIn) {
@@ -2548,7 +2552,6 @@ function AccountTutor({ expectedUserId }: { expectedUserId: string }) {
 
   function handleHint(level: HintLevel = "tiny") {
     if (tutorRequestLock.current || isTutorRequestPending || isThinking) return;
-    setHintRequests((currentCount) => currentCount + 1);
     setHintMenuOpen(false);
 
     if (!currentProblem.trim() && problem.trim()) {
@@ -3440,6 +3443,7 @@ function AccountTutor({ expectedUserId }: { expectedUserId: string }) {
                     <p className="mb-2 text-xs font-semibold uppercase text-slate-400">
                       Guided hints
                     </p>
+                    <p className="mb-2 text-xs text-slate-600">Choose how much support you want. Hints don’t count as independent mastery.</p>
                     <div className="flex flex-wrap gap-1.5">
                       {hintOptions.map((hint) => (
                         <button

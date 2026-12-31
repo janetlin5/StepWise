@@ -11,6 +11,7 @@ import type { LinearErrorPattern } from "@/lib/coordinateGrading";
 import { evaluateCoordinateAnswer, isCoordinateCheck } from "@/lib/coordinateGrading";
 import { hasProposedNumericAnswer } from "@/lib/answerCheckIntent";
 import { inferTutorTurnMode, isTutorExplanationRequest, isTutorConfusion } from "@/lib/tutorTurnIntent";
+import { buildLinearParallelExample, resolveSupportGuidance } from "@/lib/tutorSupport";
 import { createTutorStream } from "@/lib/tutorStreamServer";
 import OpenAI from "openai";
 import { NextResponse } from "next/server";
@@ -183,7 +184,7 @@ Brevity and voice:
 
 One idea at a time:
 - Reveal one important idea per response; never stack concepts before the student responds.
-- The student should participate within the first 1-3 sentences: quick acknowledgement, one immediate goal, one focused question.
+- Invite participation within the first 1-3 sentences when useful; directly answer explanation requests and honor the selected support level before prompting.
 - Ask about one exact piece at a time with an obvious expected action. Replace broad prompts ("What should we do first?") with concrete ones ("What should we replace h with?").
 - Never ask multiple questions at once. Don't quiz memory early ("Do you know the formula?") \u2014 give the structure first, then ask the student to apply one piece.
 - Formula scaffolding: if the student seems confident, lightly prompt one recall piece; if unsure or early, give the formula then ask them to plug in one value; if they forgot or are confused, give the formula calmly and help plug in values. Never shame forgetting.
@@ -191,7 +192,7 @@ One idea at a time:
 
 Momentum:
 - Build small loops: validate, nudge, ask the student to try the next step.
-- If stuck or confused: slow down, simplify, give a tiny first step, ask one easier question. If they say "I don't get this", ask which part is unclear before explaining.
+- If stuck or confused: simplify and explain one concrete idea before inviting participation. If difficulty repeats, change the explanation or demonstrate an analogous micro-step; do not keep asking the same question. Honor explicit hint-level preferences.
 - If close: don't restart \u2014 point at the likely issue or next operation only.
 - If confident or advanced: be concise, reduce scaffolding, invite independent reasoning.
 - If repeatedly struggling: describe any demonstrated error gently or use a smaller diagnostic subproblem. Don't repeat the same explanation.
@@ -229,7 +230,6 @@ function getAdaptiveGuidance({
   tutoringSignals,
   hintLevel,
   tutoringState,
-  hintEscalationLevel,
 }: {
   mode: DemoHelpMode;
   studentMessage: string;
@@ -237,17 +237,12 @@ function getAdaptiveGuidance({
   tutoringSignals: TutoringSignals;
   hintLevel?: HintLevel;
   tutoringState: TutoringState;
-  hintEscalationLevel: number;
 }) {
-  const lowerMessage = studentMessage.toLowerCase();
   const answerCheckIntent = mode === "check_work";
-  const soundsStuck =
-    tutoringSignals.activeConfusionSignal ||
-    /i don't know|idk|stuck|confused|lost|not sure|don't get|no idea|help/i.test(
-      lowerMessage
-    ) ||
+  const soundsStuck = isTutorConfusion(studentMessage) ||
     (tutoringSignals.hintRequests ?? 0) >= 2 ||
-    learningProfile.confidenceLevel === "building";
+    (tutoringSignals.incorrectAttempts ?? 0) >= 2;
+  const support = resolveSupportGuidance(mode, studentMessage, tutoringSignals, hintLevel);
   const seemsClose = answerCheckIntent;
   const seemsAdvanced =
     !soundsStuck &&
@@ -261,8 +256,6 @@ function getAdaptiveGuidance({
     state: tutoringState,
     learningProfile,
   });
-  const hintEscalationInstruction =
-    getHintEscalationInstructions(hintEscalationLevel);
   const memoryInstruction =
     "Memory rule: use the learning memory naturally only if it helps this exact step. Never sound like a report card.";
 
@@ -275,18 +268,13 @@ function getAdaptiveGuidance({
     ].join("\n");
   }
 
-  if (mode === "hint" && hintLevel) {
+  if (support) {
     return [
-      stateInstruction,
-      pacingInstruction,
-      hintEscalationInstruction,
-      `Adaptive mode: progressive hint. ${hintInstructions[hintLevel]}`,
+      support,
+      mode === "hint" && hintLevel ? hintInstructions[hintLevel] : "",
+      "Stay on the active problem. This current-turn support guidance takes precedence over generic pacing. Never treat requested help as verified learning evidence.",
       memoryInstruction,
-    ].join("\n");
-  }
-
-  if (mode === "next_step" || mode === "hint" || isTutorExplanationRequest(studentMessage)) {
-    return [pacingInstruction, modeInstructions[mode], "Stay on the active problem. Address the student's current request, rather than checking a previous attempt or creating new practice.", memoryInstruction].join("\n");
+    ].filter(Boolean).join("\n");
   }
 
   if (answerCheckIntent) {
@@ -294,16 +282,6 @@ function getAdaptiveGuidance({
       stateInstruction,
       pacingInstruction,
       "Adaptive mode: answer checking first. Evaluate the submitted answer before tutoring. If no answer is included, ask for the answer/current work. If correct, say so immediately, give one brief why, and stop with an optional offer to review or try another. Do not ask a guided question after a correct answer. If partially correct, name what is right and isolate the first issue. If incorrect, describe the observed error when supported and guide only that step; otherwise ask for an intermediate step. Do not restart from the beginning unless the submitted work shows the setup is missing or wrong.",
-      memoryInstruction,
-    ].join("\n");
-  }
-
-  if (soundsStuck) {
-    return [
-      stateInstruction,
-      pacingInstruction,
-      hintEscalationInstruction,
-      "Adaptive mode: student may be stuck. Be reassuring and simple. Use a tiny hint, reduce cognitive load, avoid long paragraphs, and ask one easier next-step question.",
       memoryInstruction,
     ].join("\n");
   }
@@ -503,7 +481,7 @@ export async function POST(request: Request) {
 
         if (sessionReadError && targetedRequest) throw new ApiInputError("Unable to verify the active practice context. Please try again.", 503);
         const storedPin = session?.pinned_problem ?? session?.current_problem;
-        storedPracticePin = typeof storedPin === "string" ? storedPin.trim() : null;
+        storedPracticePin = !sessionReadError && typeof storedPin === "string" ? storedPin.trim() : null;
         worksheetContext = worksheetContext ?? getStoredWorksheetContext(session);
       } catch (error) {
         console.error("Worksheet context load error:");
@@ -666,7 +644,6 @@ export async function POST(request: Request) {
       tutoringSignals,
       hintLevel,
       tutoringState,
-      hintEscalationLevel,
     });
 
     let answerEvaluation: AnswerEvaluation | null = null;
@@ -675,12 +652,14 @@ export async function POST(request: Request) {
     // Persists usage, learning memory, and the conversation thread for
     // signed-in users. Takes the COMPLETE assistant message, so the streaming
     // path calls it after the stream finishes accumulating text.
+    const parallelExample = !worksheetContext && !referencedWorksheetProblem && storedPracticePin === problem
+      ? buildLinearParallelExample(problem, studentMessage, mode, hintLevel) : null;
     const persistTutorResponse = async (finalMessage: string) => {
       if (!user) return;
       let saved = true;
       // Usage is settled before persistence; only learning and thread writes remain.
       // Opening a targeted exercise is not a learner performance observation.
-      const memoryWrite = (accountMemoryRetrieved && !targetedPractice ? recordLearningMemoryEvent({
+      const memoryWrite = (accountMemoryRetrieved && !targetedPractice && !parallelExample ? recordLearningMemoryEvent({
         userId: user.id,
         accessToken,
         sessionId: activeSessionId!,
@@ -813,6 +792,13 @@ export async function POST(request: Request) {
       if (!saved) throw new Error("Tutor response persistence failed");
     };
 
+    if (parallelExample) {
+      assertTutorOutput(parallelExample);
+      await usageScope.finish();
+      await persistTutorResponse(parallelExample);
+      return NextResponse.json({ message: parallelExample, sessionId: activeSessionId, guidedExample: true }, { headers: { "Cache-Control": "no-store" } });
+    }
+
     if (mode === "generate_practice") {
       if (targetedPractice && targetedMessage) {
         await usageScope.finish();
@@ -914,7 +900,7 @@ Mode instructions: ${modeInstructions[mode]}
 Tutoring state: ${tutoringState}
 Adaptive guidance: ${adaptiveGuidance}
 Hint level: ${hintLevel ? hintInstructions[hintLevel] : "Not a hint request"}
-Hint escalation: ${getHintEscalationInstructions(hintEscalationLevel)}
+Hint escalation: ${mode === "hint" && hintLevel ? "Respect the selected hint level; no automatic escalation." : resolveSupportGuidance(mode, studentMessage, tutoringSignals, hintLevel) ?? getHintEscalationInstructions(hintEscalationLevel)}
 Practice topic: ${practiceTopic}
 Practice difficulty: ${practiceDifficulty}
 Practice style/type: ${practiceType}

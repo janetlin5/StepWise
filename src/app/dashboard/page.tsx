@@ -140,6 +140,7 @@ export default function DashboardPage() {
     learningProfile.recentConcepts[0] ||
     learningProfile.currentSubject;
   const hasActiveSession = Boolean(activeSession);
+  const hasDueReview = Boolean(reviewOwner && masteryProgress?.families.some(item => item.reviewDue));
   const hasLearningMemory = personalizationPhase !== "new";
   const headline = !sessionLoaded
     ? "Welcome back."
@@ -206,6 +207,11 @@ export default function DashboardPage() {
                 >
                   {primaryCtaLabel}
                 </Link>
+                {hasDueReview && (
+                  <Link href="#verified-practice" className="rounded-full border border-cyan-200 px-6 py-3 text-center text-sm font-semibold text-cyan-800 hover:bg-cyan-50">
+                    Review a skill that’s due
+                  </Link>
+                )}
                 {hasActiveSession && (
                   <Link
                     href="/demo"
@@ -359,7 +365,7 @@ export default function DashboardPage() {
           </section>
         </div>
 
-        <section className="mt-5 rounded-[2rem] bg-white p-5 shadow-sm shadow-slate-200/60 sm:p-6" aria-label="Verified practice progress">
+        <section id="verified-practice" className="mt-5 scroll-mt-4 rounded-[2rem] bg-white p-5 shadow-sm shadow-slate-200/60 sm:p-6" aria-label="Verified practice progress">
           <h2 className="text-xl font-bold text-slate-950">Verified practice progress</h2>
           <p className="mt-2 text-sm text-slate-600">Checks on fresh equations count separately from guided tutoring. Three successful checks from separate tutoring sessions at least 24 hours apart unlock a harder check within that skill.</p>
           {!masteryLoaded ? <p role="status" className="mt-3 text-sm text-slate-500">Loading verified progress…</p> : !masteryProgress ? <p className="mt-3 text-sm text-slate-500">Verified progress is not available right now.</p> : <>

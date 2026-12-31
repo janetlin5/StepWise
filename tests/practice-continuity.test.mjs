@@ -508,3 +508,50 @@ test('practice offers never change the pin on an unknown, correct or ambiguous s
   assert.deepEqual(actions,[]);
   assert.equal(calls,0);
 });
+
+test('explicit parallel example uses exact owned pin, releases reservation and creates no mastery evidence', async () => {
+  process.env.OPENAI_API_KEY = 'test-only';
+  const actions=[], moderationCalls=[], memoryEvents=[];
+  const body={currentProblem:'Solve 3x + 5 = 17.', message:'Show me a similar example before I try this one.', mode:'hint', hintLevel:'similar_example'};
+  const db={from(){const q={select(){return q},eq(){return q},maybeSingle:async()=>({data:{pinned_problem:body.currentProblem},error:null}),insert:async()=>({error:null}),update(){return q},then(resolve){resolve({error:null})}};return q;}};
+  let calls=0;
+  const model=async()=>{calls++;throw Error('unexpected paid call')};
+  const r=await harness(model,{db,actions,moderationCalls,memoryEvents}).POST(request(body));
+  assert.equal(r.status,200);
+  const result=await r.json();
+  assert.equal(result.guidedExample,true);
+  assert.match(result.message,/separate example/);
+  assert.doesNotMatch(result.message,/x\s*=\s*4/);
+  assert.equal(result.answerEvaluation,undefined);
+  assert.equal(result.independentCheckAvailable,undefined);
+  assert.deepEqual(actions,['reserve','release']);
+  assert.deepEqual(moderationCalls,[]);
+  assert.deepEqual(memoryEvents,[]);
+  assert.equal(calls,0);
+  for(const [options,status] of [[{signedIn:false},401],[{eligible:false},403],[{reserveDecision:'budget_exceeded'},503]]){
+    const blocked=await harness(model,{db,...options}).POST(request(body));
+    assert.equal(blocked.status,status);
+  }
+  assert.equal(calls,0);
+});
+
+test('unverified pin and non-exact action retain normal guarded routing',async()=>{
+  process.env.OPENAI_API_KEY='test-only';
+  const body={currentProblem:'Solve 3x + 5 = 17.',message:'Show me a similar example before I try this one.',mode:'hint',hintLevel:'similar_example'};
+  const actions=[], calls=[];
+  const model=async input=>{
+    calls.push(input);
+    return (async function*(){
+      yield {choices:[{delta:{content:'Consider a simpler equation first.'},finish_reason:'stop'}]};
+      yield {choices:[],model:input.model,usage:{prompt_tokens:20,completion_tokens:10}};
+    })();
+  };
+  const db={from(){const q={select(){return q},eq(){return q},maybeSingle:async()=>({data:{pinned_problem:body.currentProblem},error:null}),insert:async()=>({error:null}),update(){return q},then(resolve){resolve({error:null})}};return q;}};
+  for(const [options,patch] of [[{},{}],[{db},{message:body.message+' My current thought is: subtract 5.'}]]){
+    const r=await harness(model,{...options,actions}).POST(request({...body,...patch}));
+    assert.match(r.headers.get('content-type'),/text\/event-stream/);
+    assert.match(await r.text(),/event: done/);
+  }
+  assert.equal(calls.length,2);
+  assert.ok(actions.includes('dispatch'));
+});

@@ -1,3 +1,4 @@
+import { isTutorConfusion } from "./tutorTurnIntent";
 import type { LearningProfile } from "@/lib/learningProfile";
 import { MAX_MEMORY_STRING_CHARS } from "@/lib/apiSecurity";
 
@@ -80,17 +81,12 @@ export function deriveTutoringState({
   tutoringSignals = {},
   verifiedCompletion = false,
 }: TutoringStateInput): TutoringState {
-  const lowerMessage = studentMessage.toLowerCase();
   const hintRequests = tutoringSignals.hintRequests ?? 0;
   const attemptCount = tutoringSignals.attemptCount ?? 0;
   const incorrectAttempts = tutoringSignals.incorrectAttempts ?? 0;
   const conversationTurns = tutoringSignals.conversationTurns ?? 0;
 
-  const soundsConfused =
-    tutoringSignals.activeConfusionSignal ||
-    /i don't know|idk|stuck|confused|lost|not sure|don't get|no idea|help|overwhelmed/.test(
-      lowerMessage
-    );
+  const soundsConfused = tutoringSignals.activeConfusionSignal || isTutorConfusion(studentMessage);
 
   const showsFullAttempt = mode === "check_work" && Boolean(tutoringSignals.fullAttemptSignal);
 
