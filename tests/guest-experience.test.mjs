@@ -54,6 +54,7 @@ test('all curated lessons have unique fixed choices, valid answers and complete 
 test('guest route renders without a network, account, data collection, or AI dependency', () => {
   const allowed = {
     react: React, 'react/jsx-runtime': req('react/jsx-runtime'),
+    'next/link': {default: ({children,prefetch,...props}) => React.createElement('a',props,children)},
     '@/components/BrandLogo': {default: () => React.createElement('span',null,'StepWise')},
     '@/lib/guestLessons': {guestLessons,initialGuestProgress,advanceGuestLesson}
   };
@@ -67,6 +68,8 @@ test('guest route renders without a network, account, data collection, or AI dep
   assert.match(markup,/Order of operations/);
   assert.doesNotMatch(markup,/<(?:input|textarea|form|iframe|video|img)\b/i);
   assert.match(markup,/aria-live="polite"/);
+  assert.match(markup,/not proof of mastery/);
+  assert.match(markup,/tabindex="-1"/i);
   // Only reviewed local modules and React; no tracking, storage, fetch, free-text,
   // external embeds, auth clients or remote URLs in either the route or its content.
   for (const path of ['src/app/try/page.tsx','src/app/try/GuestPractice.tsx','src/lib/guestLessons.ts']) {

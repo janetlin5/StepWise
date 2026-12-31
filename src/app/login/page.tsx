@@ -57,7 +57,7 @@ export default function LoginPage() {
         <div className="max-w-xl">
           <h1 className="text-4xl font-bold tracking-tight text-slate-950 sm:text-5xl">Learn one step at a time.</h1>
           <p className="mt-4 text-lg leading-8 text-slate-600">
-            Personalized tutoring is currently closed to new enrollment. Existing authorized pilot accounts can sign in.
+            Personalized tutoring is currently closed to new enrollment. Previously provisioned accounts can sign in. Sign-in alone does not grant access to live AI tutoring.
           </p>
           <div className="mt-7 rounded-3xl bg-white p-5 shadow-sm ring-1 ring-slate-200">
             <h2 className="font-semibold text-slate-900">Practice without an account</h2>
@@ -86,7 +86,8 @@ export default function LoginPage() {
             </button>
           </form>
           {message && <p role="alert" className="mt-4 rounded-2xl bg-slate-50 px-4 py-3 text-sm leading-6 text-slate-700">{message}</p>}
-          <p className="mt-6 text-sm text-slate-600">Not enrolled? <Link href="/try" className="font-semibold text-cyan-800 hover:underline">Try sample practice</Link> instead.</p>
+          <p className="mt-6 text-sm text-slate-600">If you were invited but cannot sign in, contact your pilot organizer. Never share your password or verification codes.</p>
+          <p className="mt-3 text-sm text-slate-600">Not enrolled? <Link href="/try" className="font-semibold text-cyan-800 hover:underline">Try sample practice</Link> instead.</p>
         </div>
       </section>
     </main>

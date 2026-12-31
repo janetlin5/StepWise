@@ -1,6 +1,7 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
+import Link from "next/link";
 import BrandLogo from "@/components/BrandLogo";
 import { advanceGuestLesson, guestLessons, initialGuestProgress, type GuestAction } from "@/lib/guestLessons";
 
@@ -10,12 +11,25 @@ export default function GuestPractice() {
   const lesson = guestLessons[lessonIndex];
   const step = lesson.steps[progress.step];
   const complete = !step;
+  const nextButton = useRef<HTMLButtonElement>(null);
+  const stepHeading = useRef<HTMLHeadingElement>(null);
+  const focusStep = useRef(false);
+
+  useEffect(() => {
+    if (progress.feedback === "correct") nextButton.current?.focus();
+    else if (focusStep.current) {
+      stepHeading.current?.focus();
+      focusStep.current = false;
+    }
+  }, [lessonIndex, progress]);
 
   function act(action: GuestAction) {
+    if (action.type === "next" || action.type === "reset") focusStep.current = true;
     setProgress(current => advanceGuestLesson(lesson, current, action));
   }
 
   function selectLesson(index: number) {
+    focusStep.current = true;
     setLessonIndex(index);
     setProgress(initialGuestProgress());
   }
@@ -24,14 +38,15 @@ export default function GuestPractice() {
     <main className="min-h-screen bg-[#f7fafc] text-slate-950">
       <nav className="border-b border-slate-200 bg-white">
         <div className="mx-auto flex max-w-5xl flex-wrap items-center justify-between gap-3 px-5 py-4 sm:px-8">
-          <a href="/" aria-label="StepWise home"><BrandLogo className="text-xl" /></a>
-          <a href="/login" className="rounded-full border border-slate-200 bg-white px-4 py-2 text-sm font-semibold text-slate-700 hover:bg-slate-50">Sign in</a>
+          <Link href="/" prefetch={false} aria-label="StepWise home"><BrandLogo className="text-xl" /></Link>
+          <Link href="/login" prefetch={false} className="rounded-full border border-slate-200 bg-white px-4 py-2 text-sm font-semibold text-slate-700 hover:bg-slate-50">Sign in</Link>
         </div>
       </nav>
       <div className="mx-auto max-w-5xl px-5 py-9 sm:px-8 sm:py-14">
         <header className="mb-8 max-w-2xl">
           <h1 className="text-3xl font-bold tracking-tight sm:text-4xl">Try step-by-step practice</h1>
           <p className="mt-3 leading-7 text-slate-600">Choose a sample problem, work through hints and check your reasoning. No account needed.</p>
+          <p className="mt-2 text-sm leading-6 text-slate-600">Pick an answer, use a hint if needed, then select Next step. Completing a guided example is practice, not proof of mastery.</p>
           <p className="mt-2 text-sm leading-6 text-slate-600">This demo uses prepared explanations, not live AI. Your practice choices stay on this page and reset when you leave or reload.</p>
         </header>
         <div className="grid gap-5 md:grid-cols-[240px_1fr]">
@@ -59,7 +74,7 @@ export default function GuestPractice() {
             </div>
             {step ? (
               <div key={`${lesson.id}-${progress.step}`} className="mt-6">
-                <h3 className="font-semibold">{step.prompt}</h3>
+                <h3 ref={stepHeading} tabIndex={-1} className="font-semibold focus-visible:outline-2 focus-visible:outline-cyan-700">{step.prompt}</h3>
                 <div className="mt-4 grid gap-2">
                   {step.choices.map((choice, index) => (
                     <button key={choice} type="button" disabled={progress.feedback === "correct"}
@@ -76,7 +91,7 @@ export default function GuestPractice() {
                 </div>
                 <div className="mt-5 flex flex-wrap gap-3">
                   {progress.feedback === "correct" ? (
-                    <button type="button" onClick={() => act({ type: "next" })} className="rounded-full bg-cyan-700 px-5 py-3 text-sm font-semibold text-white hover:bg-cyan-800 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-cyan-700">{progress.step + 1 === lesson.steps.length ? "Finish problem" : "Next step"}</button>
+                    <button ref={nextButton} type="button" onClick={() => act({ type: "next" })} className="rounded-full bg-cyan-700 px-5 py-3 text-sm font-semibold text-white hover:bg-cyan-800 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-cyan-700">{progress.step + 1 === lesson.steps.length ? "Finish problem" : "Next step"}</button>
                   ) : (
                     <button type="button" onClick={() => act({ type: "hint" })} disabled={progress.hintVisible} className="rounded-full bg-slate-100 px-5 py-3 text-sm font-semibold text-slate-800 hover:bg-cyan-50 focus-visible:outline-2 focus-visible:outline-cyan-700 disabled:opacity-50">Show hint</button>
                   )}
@@ -84,7 +99,7 @@ export default function GuestPractice() {
               </div>
             ) : (
               <div role="status" className="mt-6">
-                <h3 className="text-xl font-semibold text-emerald-800">Well done!</h3>
+                <h3 ref={stepHeading} tabIndex={-1} className="text-xl font-semibold text-emerald-800 focus-visible:outline-2 focus-visible:outline-cyan-700">Well done!</h3>
                 <p className="mt-2 leading-7 text-slate-700">{lesson.summary}</p>
                 <button type="button" onClick={() => selectLesson((lessonIndex + 1) % guestLessons.length)} className="mt-5 rounded-full bg-cyan-700 px-5 py-3 text-sm font-semibold text-white hover:bg-cyan-800 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-cyan-700">Try another topic</button>
               </div>
