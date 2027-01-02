@@ -11,7 +11,8 @@ import { readTutorStream, TutorStreamError } from "@/lib/tutorStreamClient";
 import ReactMarkdown from "react-markdown";
 import rehypeKatex from "rehype-katex";
 import remarkMath from "remark-math";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useEffectEvent, useRef, useState } from "react";
+import { createWorkspaceReadFence } from "@/lib/workspaceReadFence";
 import type { ChangeEvent, DragEvent, KeyboardEvent, PointerEvent } from "react";
 import AccountMenu from "@/components/AccountMenu";
 import BrandLogo from "@/components/BrandLogo";
@@ -876,29 +877,31 @@ function AccountTutor({ expectedUserId }: { expectedUserId: string }) {
     "Let's think through this together."
   );
   const [isLoggedIn, setIsLoggedIn] = useState(false);
-  const [currentUserId, setCurrentUserId] = useState<string | null>(null);
+  const [readFence] = useState(createWorkspaceReadFence);
   const [serverLimitReached, setServerLimitReached] = useState(false);
   const [serverLimitMessage, setServerLimitMessage] = useState("");
   const [hintRequests, setHintRequests] = useState(0);
   const [hintMenuOpen, setHintMenuOpen] = useState(false);
   const [lastTutorMode, setLastTutorMode] = useState<HelpMode | null>(null);
   const [practicePickerOpen, setPracticePickerOpen] = useState(false);
-  const [checkpointPracticeState, setCheckpointPracticeState] = useState<
+  const [storedCheckpointPracticeState, setCheckpointPracticeState] = useState<
     "available" | "generating" | "practice_started" | "dismissed"
   >("available");
   const [usedCheckpointKey, setUsedCheckpointKey] = useState("");
   const [conversationHistory, setConversationHistory] = useState<
     ConversationSummary[]
   >([]);
-  const [isLoadingHistory, setIsLoadingHistory] = useState(false);
+  const [isLoadingRecentChats, setIsLoadingRecentChats] = useState(false);
+  const [isLoadingConversation, setIsLoadingConversation] = useState(false);
+  const isLoadingHistory = isLoadingRecentChats || isLoadingConversation;
   const [historyMessage, setHistoryMessage] = useState("");
   const [selectedPracticeTopic, setSelectedPracticeTopic] = useState("Algebra");
   const [selectedPracticeDifficulty, setSelectedPracticeDifficulty] =
     useState("Intermediate");
-  const [selectedPracticeStyle, setSelectedPracticeStyle] =
+  const [requestedPracticeStyle, setSelectedPracticeStyle] =
     useState("Guided step-by-step tutoring");
   const [practiceGoal, setPracticeGoal] = useState("");
-  const [selectedPracticeFocus, setSelectedPracticeFocus] = useState("");
+  const [requestedPracticeFocus, setSelectedPracticeFocus] = useState("");
   const [practiceContext, setPracticeContext] = useState("");
   const [confidenceCheckIn, setConfidenceCheckIn] =
     useState<ConfidenceLevel | null>(null);
@@ -910,7 +913,9 @@ function AccountTutor({ expectedUserId }: { expectedUserId: string }) {
     const reviewPrompt = params.get("reviewPrompt")?.trim();
 
     if (reviewPrompt) {
-      setAttempt(reviewPrompt);
+      let active = true;
+      queueMicrotask(() => { if (active) setAttempt(current => current || reviewPrompt); });
+      return () => { active = false; };
     }
   }, []);
 
@@ -924,52 +929,6 @@ function AccountTutor({ expectedUserId }: { expectedUserId: string }) {
       }
     };
   }, [uploadPreviewUrl]);
-
-  useEffect(() => {
-    let active = true;
-    let receivedAuthEvent = false;
-    setAccessStatus("loading");
-    const authTimeout = window.setTimeout(() => {
-      if (active && !receivedAuthEvent) setAccessStatus("error");
-    }, 10000);
-    const applySession = (session: { user: { id: string; is_anonymous?: boolean }; access_token: string } | null) => {
-      if (!active) return;
-      window.clearTimeout(authTimeout);
-      setAccessStatus("ready");
-      const userId = accountWorkspaceUser(session) === expectedUserId ? expectedUserId : null;
-      const previousUser = transcriptAuthRef.current;
-      if (previousUser !== userId) {
-        setServerLimitReached(false);
-        setServerLimitMessage("");
-        setLearningProfile(createDefaultLearningProfile());
-      }
-      transcriptAuthRef.current = userId;
-      setIsLoggedIn(Boolean(userId));
-      setCurrentUserId(userId);
-      if (userId) {
-        try { clearAnonymousTranscript(window.sessionStorage); } catch { /* Unavailable storage. */ }
-        if (previousUser !== userId) void loadRemoteLearningProfile(userId, () => active && transcriptAuthRef.current === userId);
-        const resumeSessionId = getSessionIdFromUrl();
-        if (resumeSessionId) void loadConversation(resumeSessionId);
-      } else {
-        // The parent gate unmounts this workspace on logout or account switch.
-        if (previousUser) startNewConversation();
-        setInteractions(0);
-      }
-    };
-    const { data: { subscription } } = supabase.auth.onAuthStateChange((_event, session) => {
-      receivedAuthEvent = true;
-      applySession(session);
-    });
-    void supabase.auth.getSession().then(({ data, error }) => {
-      if (!active || receivedAuthEvent) return;
-      if (error) setAccessStatus("error");
-      else applySession(data.session);
-    }).catch(() => {
-      if (active && !receivedAuthEvent) setAccessStatus("error");
-    });
-    return () => { active = false; window.clearTimeout(authTimeout); subscription.unsubscribe(); };
-  }, [authRetry, expectedUserId]);
 
   function getSessionIdFromUrl() {
     if (typeof window === "undefined") return "";
@@ -1047,7 +1006,7 @@ function AccountTutor({ expectedUserId }: { expectedUserId: string }) {
     };
   }
 
-  const accessReady = accessStatus === "ready" && isLoggedIn;
+  const accessReady = accessStatus === "ready" && isLoggedIn && !isLoadingConversation;
   const usageLimitReached = serverLimitReached;
   const attachDisabled = !accessReady || usageLimitReached || isThinking || isTutorRequestPending || isExtracting;
   const needsReasoningPractice = incorrectAttempts >= 2;
@@ -1159,6 +1118,9 @@ function AccountTutor({ expectedUserId }: { expectedUserId: string }) {
     (lastTutorMode === "check_work" &&
       !completionSignal &&
       !demonstratedUnderstandingSignal);
+  const checkpointPracticeState = storedCheckpointPracticeState === "generating" ||
+    (learningRecommendation && usedCheckpointKey === getCheckpointKey(learningRecommendation))
+      ? storedCheckpointPracticeState : "available";
   const shouldShowRecommendation = Boolean(
     hasActiveSession &&
       hasLearningContext &&
@@ -1180,6 +1142,8 @@ function AccountTutor({ expectedUserId }: { expectedUserId: string }) {
       : practiceState === "checkpoint"
         ? checkpointPracticeStyles
         : activePracticeStyles;
+  const selectedPracticeStyle = availablePracticeStyles.includes(requestedPracticeStyle)
+    ? requestedPracticeStyle : availablePracticeStyles[0];
   const practiceTitle =
     practiceState === "starter"
       ? "What would you like to practice today?"
@@ -1207,18 +1171,11 @@ function AccountTutor({ expectedUserId }: { expectedUserId: string }) {
       !isThinking
   );
 
-  useEffect(() => {
-    if (!learningRecommendation) return;
-
-    const checkpointKey = getCheckpointKey(learningRecommendation);
-    if (checkpointKey !== usedCheckpointKey) {
-      setCheckpointPracticeState("available");
-    }
-  }, [learningRecommendation, usedCheckpointKey]);
-
   const availablePracticeFocusSkills =
     practiceFocusSkillsByTopic[selectedPracticeTopic] ??
     practiceFocusSkillsByTopic.Algebra;
+  const selectedPracticeFocus = availablePracticeFocusSkills.includes(requestedPracticeFocus)
+    ? requestedPracticeFocus : "";
   const latestAssistantMessageId = [...visibleMessages]
     .reverse()
     .find((message) => message.role === "assistant" && message.id !== 1)?.id;
@@ -1294,30 +1251,6 @@ function AccountTutor({ expectedUserId }: { expectedUserId: string }) {
     });
   }, [messages, isThinking, shouldShowRecommendation]);
 
-  useEffect(() => {
-    if (!availablePracticeStyles.includes(selectedPracticeStyle)) {
-      setSelectedPracticeStyle(availablePracticeStyles[0]);
-    }
-  }, [availablePracticeStyles, selectedPracticeStyle]);
-
-  useEffect(() => {
-    if (
-      selectedPracticeFocus &&
-      !availablePracticeFocusSkills.includes(selectedPracticeFocus)
-    ) {
-      setSelectedPracticeFocus("");
-    }
-  }, [availablePracticeFocusSkills, selectedPracticeFocus]);
-
-  useEffect(() => {
-    if (!currentUserId) {
-      setConversationHistory([]);
-      return;
-    }
-
-    void loadConversationHistory();
-  }, [currentUserId]);
-
   function addMessage(role: Message["role"], content: string) {
     setMessages((currentMessages) => [
       ...currentMessages,
@@ -1361,11 +1294,15 @@ function AccountTutor({ expectedUserId }: { expectedUserId: string }) {
   }
 
   async function loadConversationHistory() {
+    const ownsWorkspace = () => transcriptAuthRef.current === expectedUserId;
+    if (!ownsWorkspace()) return;
+    const current = readFence.begin("history", ownsWorkspace);
     try {
-      setIsLoadingHistory(true);
+      setIsLoadingRecentChats(true);
       setHistoryMessage("");
       const authHeaders = await getAuthHeaders();
 
+      if (!current()) return;
       if (!authHeaders.Authorization) {
         setConversationHistory([]);
         return;
@@ -1379,13 +1316,14 @@ function AccountTutor({ expectedUserId }: { expectedUserId: string }) {
         message?: string;
       };
 
+      if (!current()) return;
       if (!response.ok) {
         throw new Error(data.message || "Conversation history could not load.");
       }
 
       setConversationHistory(data.conversations ?? []);
     } catch (error) {
-      console.error(error);
+      if (!current()) return;
       setHistoryMessage(
         getFriendlyClientError(
           error,
@@ -1393,16 +1331,19 @@ function AccountTutor({ expectedUserId }: { expectedUserId: string }) {
         )
       );
     } finally {
-      setIsLoadingHistory(false);
+      if (current()) setIsLoadingRecentChats(false);
     }
   }
 
   async function loadConversation(sessionIdToLoad: string) {
-    if (tutorRequestLock.current) return;
+    const ownsWorkspace = () => transcriptAuthRef.current === expectedUserId;
+    if (tutorRequestLock.current || isExtracting || !ownsWorkspace()) return;
+    const current = readFence.begin("conversation", ownsWorkspace);
     try {
-      setIsLoadingHistory(true);
+      setIsLoadingConversation(true);
       setHistoryMessage("");
       const authHeaders = await getAuthHeaders();
+      if (!current() || !authHeaders.Authorization) return;
       const response = await fetch(
         `/api/conversations?sessionId=${encodeURIComponent(sessionIdToLoad)}`,
         {
@@ -1415,7 +1356,8 @@ function AccountTutor({ expectedUserId }: { expectedUserId: string }) {
         message?: string;
       };
 
-      if (!response.ok || !data.session) {
+      if (!current() || tutorRequestLock.current) return;
+      if (!response.ok || !data.session || data.session.id !== sessionIdToLoad) {
         throw new Error(data.message || "Conversation could not load.");
       }
 
@@ -1425,24 +1367,14 @@ function AccountTutor({ expectedUserId }: { expectedUserId: string }) {
         content: message.content,
       }));
 
-      setRemediationOffer(null);
-      setIndependentCheck(null);
-      setCheckAnswers(["",""]);
-      setCheckNotice("");
-      setVerifiedProblemComplete(false);
+      resetConversationTransientState();
       setSessionId(data.session.id);
       const restoredProblem =
         data.session.pinned_problem ?? data.session.current_problem ?? "";
-
       setCurrentProblem(restoredProblem);
       setProblem(restoredProblem);
-      setUploadedFile(null);
-      setUploadedFileDataUrl("");
-      setUploadPreviewUrl("");
       setActiveWorksheetContext(getStoredWorksheetContext(data.session));
       setConfirmedUploadProblem(Boolean(restoredProblem));
-      setShowUploadConfirmation(false);
-      setConfidenceCheckIn(null);
       setMessages(
         loadedMessages.length
           ? loadedMessages
@@ -1462,7 +1394,7 @@ function AccountTutor({ expectedUserId }: { expectedUserId: string }) {
         );
       }
     } catch (error) {
-      console.error(error);
+      if (!current()) return;
       setHistoryMessage(
         getFriendlyClientError(
           error,
@@ -1470,35 +1402,53 @@ function AccountTutor({ expectedUserId }: { expectedUserId: string }) {
         )
       );
     } finally {
-      setIsLoadingHistory(false);
+      if (current()) setIsLoadingConversation(false);
     }
   }
 
-  function startNewConversation() {
+  function resetConversationTransientState() {
     setRemediationOffer(null);
-      setIndependentCheck(null);
-      setCheckAnswers(["",""]);
-      setCheckNotice("");
-    try { clearAnonymousTranscript(window.sessionStorage); } catch { /* Storage unavailable. */ }
-    setSessionId(crypto.randomUUID());
+    setIndependentCheck(null);
+    setCheckAnswers(["", ""]);
+    setCheckNotice("");
     setVerifiedProblemComplete(false);
-    setProblem("");
-    setCurrentProblem("");
     setAttempt("");
+    setAttemptCount(0);
+    setIncorrectAttempts(0);
+    setHintRequests(0);
+    setLastTutorMode(null);
+    setInterruptedRequest(null);
     setUploadedFile(null);
     setUploadedFileDataUrl("");
+    setUploadedOriginalFileDataUrl("");
+    setUploadedReadingViewDataUrls([]);
     setUploadPreviewUrl("");
+    setUploadSelectionError("");
     setHomeworkAnalysis(null);
     setActiveWorksheetContext(null);
-    setCheckpointPracticeState("available");
-    setUsedCheckpointKey("");
     setSelectedHomeworkProblemId("");
     setEditedExtractedProblem("");
+    setCropModeOpen(false);
+    setCropDraft(null);
+    setIsCropDragging(false);
     setConfirmedUploadProblem(false);
     setShowUploadConfirmation(false);
     setHintMenuOpen(false);
     setPracticePickerOpen(false);
+    setPracticeContext("");
+    setCheckpointPracticeState("available");
+    setUsedCheckpointKey("");
     setConfidenceCheckIn(null);
+  }
+
+  function startNewConversation() {
+    readFence.invalidate("conversation");
+    setIsLoadingConversation(false);
+    resetConversationTransientState();
+    try { clearAnonymousTranscript(window.sessionStorage); } catch { /* Storage unavailable. */ }
+    setSessionId(crypto.randomUUID());
+    setProblem("");
+    setCurrentProblem("");
     setMessages([
       {
         id: 1,
@@ -2853,6 +2803,66 @@ function AccountTutor({ expectedUserId }: { expectedUserId: string }) {
     handleSendMessage();
   }
 
+  const onWorkspaceReady = useEffectEvent((userId: string, stillCurrent: () => boolean) => {
+    // Defer requests until the Auth SDK callback has released its lock.
+    queueMicrotask(() => {
+      if (!stillCurrent()) return;
+      void loadRemoteLearningProfile(userId, stillCurrent).catch(() => { /* Keep the default profile on read failure. */ });
+      void loadConversationHistory();
+      const resumeSessionId = getSessionIdFromUrl();
+      if (resumeSessionId) void loadConversation(resumeSessionId);
+    });
+  });
+
+  const onWorkspaceLost = useEffectEvent(() => startNewConversation());
+
+  useEffect(() => {
+    let active = true;
+    let receivedAuthEvent = false;
+    const authTimeout = window.setTimeout(() => {
+      if (active && !receivedAuthEvent) setAccessStatus("error");
+    }, 10000);
+    const applySession = (session: { user: { id: string; is_anonymous?: boolean }; access_token: string } | null) => {
+      if (!active) return;
+      window.clearTimeout(authTimeout);
+      setAccessStatus("ready");
+      const userId = accountWorkspaceUser(session) === expectedUserId ? expectedUserId : null;
+      const previousUser = transcriptAuthRef.current;
+      if (previousUser !== userId) {
+        readFence.invalidateAll();
+        setIsLoadingRecentChats(false);
+        setIsLoadingConversation(false);
+        setConversationHistory([]);
+        setHistoryMessage("");
+        setServerLimitReached(false);
+        setServerLimitMessage("");
+        setLearningProfile(createDefaultLearningProfile());
+      }
+      transcriptAuthRef.current = userId;
+      setIsLoggedIn(Boolean(userId));
+      if (userId) {
+        try { clearAnonymousTranscript(window.sessionStorage); } catch { /* Unavailable storage. */ }
+        if (previousUser !== userId) onWorkspaceReady(userId, () => active && transcriptAuthRef.current === userId);
+      } else {
+        // The parent gate unmounts this workspace on logout or account switch.
+        if (previousUser) onWorkspaceLost();
+        setInteractions(0);
+      }
+    };
+    const { data: { subscription } } = supabase.auth.onAuthStateChange((_event, session) => {
+      receivedAuthEvent = true;
+      applySession(session);
+    });
+    void supabase.auth.getSession().then(({ data, error }) => {
+      if (!active || receivedAuthEvent) return;
+      if (error) setAccessStatus("error");
+      else applySession(data.session);
+    }).catch(() => {
+      if (active && !receivedAuthEvent) setAccessStatus("error");
+    });
+    return () => { active = false; readFence.invalidateAll(); transcriptAuthRef.current = undefined; window.clearTimeout(authTimeout); subscription.unsubscribe(); };
+  }, [authRetry, expectedUserId, readFence]);
+
   return (
     <main className="min-h-screen bg-[#f7fafc] text-slate-900">
       <nav className="flex h-14 items-center justify-between border-b border-slate-200 bg-white px-5 sm:px-8 lg:px-12">
@@ -3055,7 +3065,7 @@ function AccountTutor({ expectedUserId }: { expectedUserId: string }) {
                 <>
                   <button
                     onClick={startNewConversation}
-                    disabled={isTutorRequestPending || isThinking || isLoadingHistory}
+                    disabled={isTutorRequestPending || isThinking || isLoadingHistory || isExtracting}
                     className="w-full rounded-2xl bg-white px-3 py-2.5 text-left text-xs font-semibold text-cyan-800 shadow-sm transition hover:bg-cyan-50"
                   >
                     Start a new tutoring chat
@@ -3075,7 +3085,7 @@ function AccountTutor({ expectedUserId }: { expectedUserId: string }) {
                         <button
                           key={conversation.id}
                           onClick={() => void loadConversation(conversation.id)}
-                          disabled={isTutorRequestPending || isThinking}
+                          disabled={isTutorRequestPending || isThinking || isExtracting}
                           className={`w-full rounded-2xl px-3 py-2 text-left transition ${
                             conversation.id === sessionId
                               ? "bg-cyan-50 text-cyan-900 ring-1 ring-cyan-100"
@@ -3434,6 +3444,7 @@ function AccountTutor({ expectedUserId }: { expectedUserId: string }) {
                   aria-label="Your problem, question, or attempted solution"
                   placeholder="Type a problem, question, or where you got stuck..."
                   value={attempt}
+                  disabled={isLoadingConversation}
                   onChange={(event) => setAttempt(event.target.value)}
                   onKeyDown={handleComposerKeyDown}
                 />

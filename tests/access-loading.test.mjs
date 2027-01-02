@@ -18,7 +18,7 @@ const account = {};
 new Function('exports',ts.transpileModule(fs.readFileSync('src/lib/accountWorkspace.ts','utf8'),{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}}).outputText)(account);
 const session = (id, anonymous=false) => ({user:{id,is_anonymous:anonymous},access_token:'fixture'});
 function harness(getSession, inner=false, expectedUserId='a') {
-  let gate={status:'loading'}, status, interactions, callback, timeout, profileResets=0, loggedIn, cleared=0, started=0, unsubscribed=0;
+  let gate={status:'loading'}, status="loading", interactions, callback, timeout, profileResets=0, resumes=0, loggedIn, cleared=0, started=0, unsubscribed=0;
   const noop = () => {};
   const dependencies = {
     setGate: v => { gate=v; }, accountWorkspaceUser: account.accountWorkspaceUser, expectedUserId,
@@ -26,11 +26,13 @@ function harness(getSession, inner=false, expectedUserId='a') {
     window: { setTimeout: fn => { timeout = fn; return 1; }, clearTimeout: noop, sessionStorage: {} },
     transcriptAuthRef: { current: undefined },
     setServerLimitReached: noop, setServerLimitMessage: noop, setIsLoggedIn: v => { loggedIn=v; },
-    setCurrentUserId: noop,
+    readFence: { invalidateAll: noop },
+    setConversationHistory: noop, setHistoryMessage: noop, setIsLoadingRecentChats: noop, setIsLoadingConversation: noop,
+    onWorkspaceReady: () => { resumes++; },
     setLearningProfile: () => { profileResets++; }, createDefaultLearningProfile: () => ({}),
     clearAnonymousTranscript: () => { cleared++; }, loadRemoteLearningProfile: async () => {},
     getSessionIdFromUrl: () => null, loadConversation: noop,
-    startNewConversation: () => { started++; },
+    onWorkspaceLost: () => { started++; },
     setInteractions: v => { interactions = v; },
     supabase: { auth: { getSession, onAuthStateChange: fn => { callback = fn; return { data: { subscription: { unsubscribe: () => { unsubscribed++; } } } }; } } },
   };
@@ -38,7 +40,7 @@ function harness(getSession, inner=false, expectedUserId='a') {
   const js = ts.transpileModule(`const effect = ${effect.getText(source)};`, { compilerOptions: { target: ts.ScriptTarget.ES2022 } }).outputText;
   const cleanup = new Function(...Object.keys(dependencies), `${js}; return effect();`)(...Object.values(dependencies));
   return { gate: () => gate, status: () => status, interactions: () => interactions, profileResets: () => profileResets,
-    loggedIn: () => loggedIn, cleared: () => cleared, started: () => started, unsubscribed: () => unsubscribed,
+    loggedIn: () => loggedIn, resumes: () => resumes, cleared: () => cleared, started: () => started, unsubscribed: () => unsubscribed,
     event: session => callback('INITIAL_SESSION', session), timeout: () => timeout(), cleanup };
 }
 const settle = () => new Promise(resolve => setImmediate(resolve));
@@ -110,8 +112,10 @@ test('account transitions remount the workspace and logout removes access; inner
   i.event(session('a'));
   assert.equal(i.loggedIn(),true);
   assert.equal(i.profileResets(),1);
+  assert.equal(i.resumes(),1);
   i.event(session('a'));
   assert.equal(i.profileResets(),1);
+  assert.equal(i.resumes(),1, "refresh must not reload a conversation");
   i.event(session('b'));
   assert.equal(i.loggedIn(),false);
   assert.equal(i.profileResets(),2);
