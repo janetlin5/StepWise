@@ -6,7 +6,7 @@ export const RECOVERY_ORIGIN = "https://stepwise-git-codex-schema-integrity-1a-j
 export const RECOVERY_PATH = "/auth/recovery";
 export const RECOVERY_URL = RECOVERY_ORIGIN + RECOVERY_PATH;
 export const REQUEST_MESSAGE = "If an eligible account exists, a recovery link may arrive by email. Check your inbox and spam folder, or contact your pilot organizer if it does not arrive.";
-export const RECOVERY_ERROR = "Recovery could not be verified. Request a new link in this tab and open it in the same tab.";
+export const RECOVERY_ERROR = "Recovery could not be verified. Request a new link and open it in the same browser within ten minutes.";
 const SESSION_WINDOW_MS = 5 * 60 * 1000;
 type Auth = SupabaseClient["auth"];
 
@@ -24,9 +24,9 @@ export function validRecoveryPassword(password: string, confirmation: string) {
 
 // No email-dependent error messages, raw provider errors, or app logs.
 // Real email and verification throttling is enforced by Supabase Auth.
-export async function requestRecovery(auth: Auth, email: string) {
+export async function requestRecovery(auth: Auth, email: string, onAccepted?: () => void) {
   if (!validRecoveryEmail(email)) return REQUEST_MESSAGE;
-  try { await auth.resetPasswordForEmail(email, { redirectTo: RECOVERY_URL }); }
+  try { const result = await auth.resetPasswordForEmail(email, { redirectTo: RECOVERY_URL }); if (!result.error) onAccepted?.(); }
   catch { /* user-independent response */ }
   return REQUEST_MESSAGE;
 }

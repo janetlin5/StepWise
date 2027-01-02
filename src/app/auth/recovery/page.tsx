@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useEffect, useRef, useState, type FormEvent } from "react";
-import { createRecoveryClient } from "@/lib/recoveryClient";
+import { createRecoveryClient, withRecoveryLock } from "@/lib/recoveryClient";
 import { beginRecovery, completeRecovery, requestRecovery, recoveryCallback, recoveryEnabled, validRecoveryEmail, validRecoveryPassword,
   RECOVERY_ERROR, RECOVERY_URL, type RecoverySession } from "@/lib/passwordRecovery";
 
@@ -42,7 +42,7 @@ export default function RecoveryPage() {
   async function discard() {
     const previous = client.current;
     client.current = null;
-    if (previous) { try { previous.clearVerifier(); } finally { await previous.dispose(); } }
+    if (previous) await previous.dispose();
   }
   async function run(task: () => Promise<void>) {
     if (lock.current || finished) return;
@@ -57,9 +57,14 @@ export default function RecoveryPage() {
       if (!validRecoveryEmail(email.trim())) { setMessage("Enter a valid email address."); return; }
       if (Date.now() < nextSend.current) { setMessage("Please wait at least one minute before requesting another link."); return; }
       nextSend.current = Date.now() + 60_000;
-      const recoveryAuth = auth();
-      client.current?.clearVerifier();
-      setMessage(await requestRecovery(recoveryAuth, email.trim()));
+      await withRecoveryLock(async () => {
+        await discard();
+        const recoveryAuth = auth();
+        // Validate browser storage before sending an email.
+        client.current?.pendingVerifier();
+        try { setMessage(await requestRecovery(recoveryAuth, email.trim(), () => client.current?.publishVerifier())); }
+        finally { await discard(); }
+      });
     });
   }
   async function verify() {
@@ -70,9 +75,15 @@ export default function RecoveryPage() {
       const code = callback.current;
       callback.current = null; setCallbackReady(false);
       if (!code) { setMessage(RECOVERY_ERROR); return; }
-      try { setSession(await beginRecovery(auth(), code)); setMessage(""); }
-      catch { await discard(); setMessage(RECOVERY_ERROR); }
-      finally { client.current?.clearVerifier(); }
+      try {
+        await withRecoveryLock(async () => {
+          await discard();
+          const recoveryAuth = auth();
+          client.current?.claimVerifier();
+          setSession(await beginRecovery(recoveryAuth, code));
+          setMessage("");
+        });
+      } catch { await discard(); setMessage(RECOVERY_ERROR); }
     });
   }
   async function change(event: FormEvent<HTMLFormElement>) {
@@ -117,7 +128,7 @@ export default function RecoveryPage() {
           {!finished && !session && !callbackReady && <form onSubmit={e => { e.preventDefault(); void sendLink(); }} className="mt-6 space-y-4">
             <label className="block text-sm font-medium">Account email<input className={field} type="email" maxLength={254} autoComplete="email" required value={email} onChange={e => setEmail(e.target.value)} disabled={busy}/></label>
             <button type="submit" className={button} disabled={busy}>{busy ? "Please wait…" : "Send recovery link"}</button>
-            <p className="text-sm text-slate-600">Keep this tab open. Copy the reset link from your email and paste it into this same tab’s address bar within ten minutes. Do not open it in a new tab or share it.</p>
+            <p className="text-sm text-slate-600">Open the reset link in the same browser within ten minutes. A new tab is fine. Do not share the link.</p>
           </form>}
           {!finished && !session && callbackReady && <button type="button" className={button + " mt-6"} disabled={busy} onClick={verify}>{busy ? "Please wait…" : "Continue recovery"}</button>}
           {!finished && session && <form onSubmit={change} className="mt-6 space-y-4">

@@ -153,11 +153,12 @@ test("real pinned SDK recovery integration with synthetic network and strict tra
     process.env.NEXT_PUBLIC_SUPABASE_URL="https://"+d.PRODUCTION_REF+".supabase.co";assert.throws(()=>c.createRecoveryClient(location,tab));process.env.NEXT_PUBLIC_SUPABASE_URL=staging;
     created=c.createRecoveryClient(location,tab);
     for(const [url,method] of [[staging+"/rest/v1/users","GET"],[staging+"/auth/v1/admin/users","GET"],[staging+"/auth/v1/factors","POST"],["https://"+d.PRODUCTION_REF+".supabase.co/auth/v1/recover","POST"]])await assert.rejects(scoped(url,{method}),/blocked/);
-    assert.equal(await r.requestRecovery(created.auth,email),r.REQUEST_MESSAGE);
+    assert.equal(await r.requestRecovery(created.auth,email,created.publishVerifier),r.REQUEST_MESSAGE);
     assert.equal(tabMap.size,1);
     assert.ok(![...tabMap.values()].join().includes("fake-refresh"));
     await created.dispose();
     created=c.createRecoveryClient(location,tab);
+    created.claimVerifier();
     const s=await verify(created.auth);
     assert.equal(tabMap.size,0);
     assert.equal(await r.completeRecovery(created.auth,s,pass,pass,"",created.globalLogoutAcknowledged),"complete");
@@ -165,7 +166,8 @@ test("real pinned SDK recovery integration with synthetic network and strict tra
     assert.equal(created.globalLogoutAcknowledged(),true);
     await created.dispose();
     logoutStatus=403;created=c.createRecoveryClient(location,tab);
-    await r.requestRecovery(created.auth,email);
+    await r.requestRecovery(created.auth,email,created.publishVerifier);
+    await created.dispose();created=c.createRecoveryClient(location,tab);created.claimVerifier();
     const s2=await verify(created.auth);
     assert.equal(await r.completeRecovery(created.auth,s2,pass,pass,"",created.globalLogoutAcknowledged),"revocation-uncertain");
     assert.equal(created.globalLogoutAcknowledged(),false);
@@ -184,16 +186,48 @@ test("callback is exact and rejects tokens, duplicates, other routes and fragmen
   assert.equal(r.recoveryCallback(l),code);
   for(const extra of [{search:"?code="+code+"&code="+code},{search:"?code="+code+"&next=https://example.invalid"},{hash:"#access_token=secret"},{search:"?error=access_denied"},{origin:"https://example.invalid"},{pathname:"/login"}])assert.equal(r.recoveryCallback({...l,...extra}),null);
 });
-test("verifier adapter expires, segregates session tokens, and removes corrupted state",()=>{
+test("cross-tab transfer consumes once, rejects expired or malformed data, never shares SDK session",()=>{
   const c=load("src/lib/recoveryClient.ts",id=>id==="./deploymentIsolation"?d:id==="./passwordRecovery"?r:require(id));
-  const map=new Map(); const tab={getItem:k=>map.get(k)??null,setItem:(k,v)=>map.set(k,v),removeItem:k=>map.delete(k)};
-  const a=c.recoveryStorage(tab,"one");
+  const map=new Map(); const shared=()=>({getItem:k=>map.get(k)??null,setItem:(k,v)=>map.set(k,v),removeItem:k=>map.delete(k)});
+  const a=c.recoveryStorage(shared(),"one"), b=c.recoveryStorage(shared(),"two");
+  const verifier=JSON.stringify("a".repeat(64)+"/recovery");
   a.storage.setItem("one", "session-secret");
-  a.storage.setItem("one-code-verifier","verifier");
+  a.storage.setItem("one-code-verifier",verifier);
+  assert.equal(map.size,0);
+  a.publishVerifier();
   assert.equal(map.size,1);assert.ok(![...map.values()].join().includes("session-secret"));
-  const b=c.recoveryStorage(tab,"two");
+  assert.equal(a.storage.getItem("one-code-verifier"),null);
   assert.equal(b.storage.getItem("two"),null);
-  assert.equal(b.storage.getItem("two-code-verifier"),"verifier");
-  for(const k of map.keys())map.set(k,JSON.stringify({expiresAt:Date.now()-1,value:"verifier"}));
-  assert.equal(b.storage.getItem("two-code-verifier"),null);assert.equal(map.size,0);
+  assert.equal(b.storage.getItem("two-code-verifier"),null);
+  b.claimVerifier();
+  assert.equal(b.storage.getItem("two-code-verifier"),verifier);
+  assert.equal(map.size,0);
+  assert.throws(()=>a.claimVerifier(),/unavailable/);
+  // A stale recovery client's SDK cleanup cannot erase a newer transfer.
+  a.storage.setItem("one-code-verifier",verifier);a.publishVerifier();
+  b.storage.removeItem("two-code-verifier");b.clearMemory();
+  assert.equal(map.size,1);
+  for(const k of map.keys())map.set(k,JSON.stringify({expiresAt:Date.now()-1,value:verifier}));
+  assert.throws(()=>b.claimVerifier(),/unavailable/);assert.equal(map.size,0);
+  a.storage.setItem("one-code-verifier",JSON.stringify("not-recovery"));
+  assert.throws(()=>a.publishVerifier(),/unavailable/);
+  a.storage.setItem("one-code-verifier",verifier);a.publishVerifier();
+  for(const k of map.keys())map.set(k,JSON.stringify({expiresAt:Date.now()+9999999,value:verifier}));
+  assert.throws(()=>b.claimVerifier(),/unavailable/);assert.equal(map.size,0);
+});
+test("cross-tab locking serializes transfer and rejects unsupported browser",async()=>{
+  const c=load("src/lib/recoveryClient.ts",id=>id==="./deploymentIsolation"?d:id==="./passwordRecovery"?r:require(id));
+  let chain=Promise.resolve(); const calls=[];
+  const locks={request:(key,options,fn)=>{assert.equal(options.mode,"exclusive");assert.equal(key,"stepwise-recovery-pkce-transfer-v2");const next=chain.then(fn);chain=next.catch(()=>{});return next;}};
+  await Promise.all([c.withRecoveryLock(async()=>{calls.push("request-start");await new Promise(r=>setTimeout(r,5));calls.push("request-end")},locks),c.withRecoveryLock(async()=>{calls.push("claim")},locks)]);
+  assert.deepEqual(calls,["request-start","request-end","claim"]);
+  await assert.rejects(c.withRecoveryLock(async()=>{},{}),/unavailable/);
+});
+test("failed provider request does not publish a replacement verifier",async()=>{
+  const {auth}=fake();let published=0;
+  for(const response of [{error:{message:"rate limited"}},{error:{message:"unknown"}}]){
+    auth.resetPasswordForEmail=async()=>response;
+    assert.equal(await r.requestRecovery(auth,email,()=>published++),r.REQUEST_MESSAGE);
+  }
+  assert.equal(published,0);
 });

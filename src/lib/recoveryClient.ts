@@ -2,46 +2,66 @@ import { createClient } from "@supabase/supabase-js";
 import { publicSupabaseConfig, STAGING_REF } from "./deploymentIsolation";
 import { recoveryEnabled, RECOVERY_PATH } from "./passwordRecovery";
 
-const VERIFIER_STORAGE = "stepwise-recovery-pkce-v1";
+const VERIFIER_STORAGE = "stepwise-recovery-pkce-v2";
 const VERIFIER_WINDOW_MS = 10 * 60_000;
+const RECOVERY_LOCK = "stepwise-recovery-pkce-transfer-v2";
+type SharedStorage = Pick<Storage, "getItem" | "setItem" | "removeItem">;
 
-// Only the single pending recovery verifier can survive same-tab navigation.
-// The SDK's session, refresh token, user and per-flow slots stay in memory.
-// A random SDK storage key also isolates its BroadcastChannel from other tabs.
-export function recoveryStorage(tab: Pick<Storage, "getItem" | "setItem" | "removeItem">, key: string) {
+// The pinned SDK JSON-encodes its legacy verifier with a /recovery marker.
+function isVerifier(value: unknown): value is string {
+  if (typeof value !== "string") return false;
+  try { const parsed = JSON.parse(value); return typeof parsed === "string" && /^[A-Za-z0-9._~-]{43,128}\/recovery$/.test(parsed); }
+  catch { return false; }
+}
+
+// Only a verifier can cross tabs, and only via this explicit, single-use transfer.
+// All other SDK storage stays isolated in memory. Call publish/claim under the
+// origin-wide Web Lock; no unlocked fallback on unsupported browsers.
+export function recoveryStorage(shared: SharedStorage, key: string) {
   const memory = new Map<string, string>();
-  const clearVerifier = () => tab.removeItem(VERIFIER_STORAGE);
+  const verifierKey = key + "-code-verifier";
   const storage = {
-    getItem(name: string) {
-      if (name !== key + "-code-verifier") return memory.get(name) ?? null;
-      try {
-        const item = JSON.parse(tab.getItem(VERIFIER_STORAGE) ?? "null");
-        if (item && Number.isFinite(item.expiresAt) && item.expiresAt > Date.now() &&
-          item.expiresAt <= Date.now() + VERIFIER_WINDOW_MS && typeof item.value === "string") return item.value;
-      } catch { /* corrupted or unavailable storage */ }
-      clearVerifier();
-      return null;
-    },
-    setItem(name: string, value: string) {
-      if (name === key + "-code-verifier") tab.setItem(VERIFIER_STORAGE, JSON.stringify({ value, expiresAt: Date.now() + VERIFIER_WINDOW_MS }));
-      else memory.set(name, value);
-    },
-    removeItem(name: string) {
-      if (name === key + "-code-verifier") clearVerifier();
-      else memory.delete(name);
-    },
+    getItem: (name: string) => memory.get(name) ?? null,
+    setItem: (name: string, value: string) => { memory.set(name, value); },
+    removeItem: (name: string) => { memory.delete(name); },
   };
-  return { storage, clearVerifier, clearMemory: () => memory.clear() };
+  function pending() {
+    try {
+      const item = JSON.parse(shared.getItem(VERIFIER_STORAGE) ?? "null");
+      if (item && Number.isFinite(item.expiresAt) && item.expiresAt > Date.now() &&
+          item.expiresAt <= Date.now() + VERIFIER_WINDOW_MS && isVerifier(item.value)) return item.value as string;
+    } catch { /* corrupted or unavailable storage */ }
+    shared.removeItem(VERIFIER_STORAGE);
+    return null;
+  }
+  function publishVerifier() {
+    const value = memory.get(verifierKey);
+    if (!isVerifier(value)) throw new Error("Recovery verifier unavailable.");
+    shared.setItem(VERIFIER_STORAGE, JSON.stringify({ value, expiresAt: Date.now() + VERIFIER_WINDOW_MS }));
+    memory.delete(verifierKey);
+  }
+  function claimVerifier() {
+    const value = pending();
+    if (!value) throw new Error("Recovery verifier unavailable.");
+    shared.removeItem(VERIFIER_STORAGE);
+    memory.set(verifierKey, value);
+  }
+  return { storage, pending, publishVerifier, claimVerifier, clearMemory: () => memory.clear() };
+}
+
+export async function withRecoveryLock<T>(task: () => Promise<T>, locks: Pick<LockManager, "request"> = navigator.locks): Promise<T> {
+  if (!locks?.request) throw new Error("Secure browser recovery is unavailable.");
+  return locks.request(RECOVERY_LOCK, { mode: "exclusive" }, task);
 }
 
 export function createRecoveryClient(location: Pick<Location, "origin" | "pathname" | "search" | "hash">,
-  tab: Pick<Storage, "getItem" | "setItem" | "removeItem"> = window.sessionStorage) {
+  shared: SharedStorage = window.localStorage) {
   if (!recoveryEnabled(process.env.NEXT_PUBLIC_STEPWISE_DEPLOYMENT, location.origin) ||
       location.pathname !== RECOVERY_PATH || location.search || location.hash)
     throw new Error("Recovery is unavailable on this address.");
   if (!globalThis.crypto?.subtle || !globalThis.crypto.randomUUID) throw new Error("Secure recovery is unavailable.");
   const storageKey = "stepwise-recovery-" + crypto.randomUUID();
-  const isolated = recoveryStorage(tab, storageKey);
+  const isolated = recoveryStorage(shared, storageKey);
   const { url, anonKey } = publicSupabaseConfig("preview",
     process.env.NEXT_PUBLIC_SUPABASE_URL, process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY);
   const origin = "https://" + STAGING_REF + ".supabase.co";
@@ -71,7 +91,7 @@ export function createRecoveryClient(location: Pick<Location, "origin" | "pathna
     auth: { persistSession: true, storage: isolated.storage, autoRefreshToken: false, detectSessionInUrl: false,
       storageKey, flowType: "pkce", debug: false },
   });
-  return { auth: client.auth, clearVerifier: isolated.clearVerifier,
+  return { auth: client.auth, pendingVerifier: isolated.pending, publishVerifier: isolated.publishVerifier, claimVerifier: isolated.claimVerifier,
     dispose: async () => { try { await client.auth.dispose(); } finally { isolated.clearMemory(); } },
     globalLogoutAcknowledged: () => globalLogoutAcknowledged };
 }
