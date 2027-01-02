@@ -5,8 +5,8 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 export const RECOVERY_ORIGIN = "https://stepwise-git-codex-schema-integrity-1a-janet-s-projects1.vercel.app";
 export const RECOVERY_PATH = "/auth/recovery";
 export const RECOVERY_URL = RECOVERY_ORIGIN + RECOVERY_PATH;
-export const REQUEST_MESSAGE = "If an eligible account exists, a recovery code may arrive by email. Check your inbox and spam folder, or contact your pilot organizer if it does not arrive.";
-export const RECOVERY_ERROR = "Recovery could not be verified. Check the code and try again, or request a new code.";
+export const REQUEST_MESSAGE = "If an eligible account exists, a recovery link may arrive by email. Check your inbox and spam folder, or contact your pilot organizer if it does not arrive.";
+export const RECOVERY_ERROR = "Recovery could not be verified. Request a new link in this tab and open it in the same tab.";
 const SESSION_WINDOW_MS = 5 * 60 * 1000;
 type Auth = SupabaseClient["auth"];
 
@@ -46,11 +46,18 @@ async function accountBoundary(auth: Auth, expectedId: string) {
   return all[0]?.id ?? null;
 }
 
-export async function beginRecovery(auth: Auth, email: string, code: string): Promise<RecoverySession> {
-  if (!validRecoveryEmail(email) || !validRecoveryCode(code)) deny();
+export function recoveryCallback(location: Pick<Location, "origin" | "pathname" | "search" | "hash">): string | null {
+  if (location.origin !== RECOVERY_ORIGIN || location.pathname !== RECOVERY_PATH || location.hash) return null;
+  const params = new URLSearchParams(location.search);
+  const code = params.get("code");
+  return [...params.keys()].length === 1 && code && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(code) ? code : null;
+}
+
+export async function beginRecovery(auth: Auth, code: string): Promise<RecoverySession> {
+  if (!recoveryCallback({ origin: RECOVERY_ORIGIN, pathname: RECOVERY_PATH, search: "?code=" + encodeURIComponent(code), hash: "" })) deny();
   try {
-    const { data, error } = await auth.verifyOtp({ email, token: code, type: "recovery" });
-    if (error || !data.session || !data.user?.id || data.user.is_anonymous !== false ||
+    const { data, error } = await auth.exchangeCodeForSession(code);
+    if (error || !("redirectType" in data) || data.redirectType !== "recovery" || !data.session || !data.user?.id || data.user.is_anonymous !== false ||
         data.session.user.id !== data.user.id) deny();
     const userId = data.user.id;
     return Object.freeze({ userId, factorId: await accountBoundary(auth, userId),

@@ -14,13 +14,14 @@ function load(path, dependency = require) {
 const r=load("src/lib/passwordRecovery.ts");
 const d=load("src/lib/deploymentIsolation.ts");
 const email="fixture@example.invalid", pass="synthetic-password-longer", uid="00000000-0000-4000-8000-000000000011", fid="00000000-0000-4000-8000-000000000012";
+const code="00000000-0000-4000-8000-000000000013";
 const factor={id:fid,factor_type:"totp",status:"verified"};
 const user={id:uid,is_anonymous:false,email};
 function fake(factors=[]){
   const calls=[];
   const auth={
     resetPasswordForEmail:async (...args)=>{calls.push(["request",...args]);return {error:null}},
-    verifyOtp:async (args)=>{calls.push(["verify",args]);return {data:{session:{user},user},error:null}},
+    exchangeCodeForSession:async (arg)=>{calls.push(["verify",arg]);return {data:{session:{user},user,redirectType:"recovery"},error:null}},
     getUser:async()=>({data:{user},error:null}),
     mfa:{
       listFactors:async()=>({data:{all:factors},error:null}),
@@ -32,7 +33,7 @@ function fake(factors=[]){
   };
   return {auth,calls};
 }
-const verify=auth=>r.beginRecovery(auth,email,"123456");
+const verify=auth=>r.beginRecovery(auth,code);
 const finish=(auth,s,totp="",ack=true)=>r.completeRecovery(auth,s,pass,pass,totp,()=>ack);
 test("exact staging branch only, rejects arbitrary origins and production mode",()=>{
   assert.equal(r.recoveryEnabled("preview",r.RECOVERY_ORIGIN),true);
@@ -57,21 +58,22 @@ test("request responses are uniform for unknown accounts, rate limits and networ
   }
   assert.equal(await r.requestRecovery(auth,"invalid"),r.REQUEST_MESSAGE);
 });
-test("valid recovery code only, own account update and global signout",async()=>{
+test("valid PKCE recovery code only, own account update and global signout",async()=>{
   const {auth,calls}=fake();
   const s=await verify(auth);
   assert.equal(s.factorId,null);
   assert.equal(await finish(auth,s),"complete");
-  assert.deepEqual(calls,[["verify",{email,token:"123456",type:"recovery"}],["update",{password:pass}],["logout",{scope:"global"}]]);
+  assert.deepEqual(calls,[["verify",code],["update",{password:pass}],["logout",{scope:"global"}]]);
 });
 test("invalid, expired, replayed, anonymous and wrong-account recovery fails closed",async()=>{
   for(const response of [
+    {data:{session:{user},user,redirectType:null},error:null},
     {data:{session:null,user:null},error:{message:"expired"}},
     {data:{session:null,user:null},error:{message:"used"}},
-    {data:{session:{user:{...user,is_anonymous:true}},user:{...user,is_anonymous:true}},error:null},
-    {data:{session:{user:{id:"different"}},user},error:null},
+    {data:{session:{user:{...user,is_anonymous:true}},user:{...user,is_anonymous:true},redirectType:"recovery"},error:null},
+    {data:{session:{user:{id:"different"}},user,redirectType:"recovery"},error:null},
   ]){
-    const {auth,calls}=fake();auth.verifyOtp=async()=>response;
+    const {auth,calls}=fake();auth.exchangeCodeForSession=async()=>response;
     await assert.rejects(verify(auth),{message:r.RECOVERY_ERROR});
     assert.deepEqual(calls,[["logout",{scope:"local"}]]);
   }
@@ -124,14 +126,14 @@ test("real pinned SDK recovery integration with synthetic network and strict tra
   const now=Math.floor(Date.now()/1000);
   const token=["eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9",Buffer.from(JSON.stringify({iss:staging+"/auth/v1",sub:uid,aud:"authenticated",role:"authenticated",aal:"aal1",iat:now,exp:now+3600,is_anonymous:false,session_id:fid})).toString("base64url"),"fakeSignature"].join(".");
   const remoteUser={...user,role:"authenticated",aud:"authenticated",created_at:new Date().toISOString(), app_metadata:{provider:"email"},user_metadata:{},factors:[]};
-  const calls=[];let logoutStatus=204;let created;
+  const calls=[];let logoutStatus=204;let created;let challenge;
   const json=data=>new Response(JSON.stringify(data),{headers:{"Content-Type":"application/json"}});
   globalThis.fetch=async(input,init={})=>{
     const u=new URL(input instanceof Request?input.url:input);assert.equal(u.origin,staging);
     assert.equal(init.redirect,"error");assert.equal(init.referrerPolicy,"no-referrer");
     const m=init.method??"GET";calls.push(m+" "+u.pathname);
-    if(u.pathname==="/auth/v1/recover"){assert.equal(u.searchParams.get("redirect_to"),r.RECOVERY_URL);return json({});}
-    if(u.pathname==="/auth/v1/verify"){assert.equal(JSON.parse(init.body).type,"recovery");return json({access_token:token,refresh_token:"fake-refresh",expires_in:3600,token_type:"bearer",user:remoteUser});}
+    if(u.pathname==="/auth/v1/recover"){assert.equal(u.searchParams.get("redirect_to"),r.RECOVERY_URL);const body=JSON.parse(init.body);assert.equal(body.code_challenge_method,"s256");challenge=body.code_challenge;return json({});}
+    if(u.pathname==="/auth/v1/token"){assert.equal(u.search,"?grant_type=pkce");const body=JSON.parse(init.body);assert.equal(body.auth_code,code);assert.equal(Buffer.from(await crypto.subtle.digest("SHA-256",new TextEncoder().encode(body.code_verifier))).toString("base64url"),challenge);return json({access_token:token,refresh_token:"fake-refresh",expires_in:3600,token_type:"bearer",user:remoteUser});}
     if(u.pathname==="/auth/v1/user")return json(remoteUser);
     if(u.pathname==="/auth/v1/logout"){assert.equal(u.searchParams.get("scope"),"global");return logoutStatus===204?new Response(null,{status:204}):new Response(JSON.stringify({code:"bad_jwt",message:"synthetic"}),{status:403,headers:{"Content-Type":"application/json"}});}
     throw new Error("unexpected synthetic endpoint");
@@ -141,27 +143,57 @@ test("real pinned SDK recovery integration with synthetic network and strict tra
     let scoped;
     const c=load("src/lib/recoveryClient.ts",id=>{
       if(id==="./deploymentIsolation")return d;if(id==="./passwordRecovery")return r;
-      if(id==="@supabase/supabase-js")return {createClient:(url,key,options)=>{scoped=options.global.fetch;assert.equal(options.auth.persistSession,false);assert.equal(options.auth.detectSessionInUrl,false);return require(id).createClient(url,key,options)}};
+      if(id==="@supabase/supabase-js")return {createClient:(url,key,options)=>{scoped=options.global.fetch;assert.equal(options.auth.persistSession,true);assert.equal(options.auth.flowType,"pkce");assert.equal(options.auth.detectSessionInUrl,false);return require(id).createClient(url,key,options)}};
       return require(id);
     });
+    const tabMap=new Map();
+    const tab={getItem:k=>tabMap.get(k)??null,setItem:(k,v)=>tabMap.set(k,v),removeItem:k=>tabMap.delete(k)};
     const location={origin:r.RECOVERY_ORIGIN,pathname:r.RECOVERY_PATH,search:"",hash:""};
-    for(const locationOverride of [{origin:"https://stepwise-steel.vercel.app"},{search:"?token=fixture"},{hash:"#fixture"},{pathname:"/login"}])assert.throws(()=>c.createRecoveryClient({...location,...locationOverride}));
-    process.env.NEXT_PUBLIC_SUPABASE_URL="https://"+d.PRODUCTION_REF+".supabase.co";assert.throws(()=>c.createRecoveryClient(location));process.env.NEXT_PUBLIC_SUPABASE_URL=staging;
-    created=c.createRecoveryClient(location);
+    for(const locationOverride of [{origin:"https://stepwise-steel.vercel.app"},{search:"?token=fixture"},{hash:"#fixture"},{pathname:"/login"}])assert.throws(()=>c.createRecoveryClient({...location,...locationOverride},tab));
+    process.env.NEXT_PUBLIC_SUPABASE_URL="https://"+d.PRODUCTION_REF+".supabase.co";assert.throws(()=>c.createRecoveryClient(location,tab));process.env.NEXT_PUBLIC_SUPABASE_URL=staging;
+    created=c.createRecoveryClient(location,tab);
     for(const [url,method] of [[staging+"/rest/v1/users","GET"],[staging+"/auth/v1/admin/users","GET"],[staging+"/auth/v1/factors","POST"],["https://"+d.PRODUCTION_REF+".supabase.co/auth/v1/recover","POST"]])await assert.rejects(scoped(url,{method}),/blocked/);
     assert.equal(await r.requestRecovery(created.auth,email),r.REQUEST_MESSAGE);
+    assert.equal(tabMap.size,1);
+    assert.ok(![...tabMap.values()].join().includes("fake-refresh"));
+    await created.dispose();
+    created=c.createRecoveryClient(location,tab);
     const s=await verify(created.auth);
+    assert.equal(tabMap.size,0);
     assert.equal(await r.completeRecovery(created.auth,s,pass,pass,"",created.globalLogoutAcknowledged),"complete");
     assert.equal((await created.auth.getSession()).data.session,null);
     assert.equal(created.globalLogoutAcknowledged(),true);
-    await created.auth.dispose();
-    logoutStatus=403;created=c.createRecoveryClient(location);
+    await created.dispose();
+    logoutStatus=403;created=c.createRecoveryClient(location,tab);
+    await r.requestRecovery(created.auth,email);
     const s2=await verify(created.auth);
     assert.equal(await r.completeRecovery(created.auth,s2,pass,pass,"",created.globalLogoutAcknowledged),"revocation-uncertain");
     assert.equal(created.globalLogoutAcknowledged(),false);
     assert.ok(calls.includes("PUT /auth/v1/user"));
+    await created.dispose();created=c.createRecoveryClient(location,tab);
+    const before=calls.length;await assert.rejects(verify(created.auth));
+    assert.equal(calls.slice(before).some(x=>x==="POST /auth/v1/token"),false);
   }finally{
-    await created?.auth.dispose();globalThis.fetch=originalFetch;
+    await created?.dispose();globalThis.fetch=originalFetch;
     for(const key of Object.keys(process.env))if(!(key in env))delete process.env[key];Object.assign(process.env,env);
   }
+});
+
+test("callback is exact and rejects tokens, duplicates, other routes and fragments",()=>{
+  const l={origin:r.RECOVERY_ORIGIN,pathname:r.RECOVERY_PATH,search:"?code="+code,hash:""};
+  assert.equal(r.recoveryCallback(l),code);
+  for(const extra of [{search:"?code="+code+"&code="+code},{search:"?code="+code+"&next=https://example.invalid"},{hash:"#access_token=secret"},{search:"?error=access_denied"},{origin:"https://example.invalid"},{pathname:"/login"}])assert.equal(r.recoveryCallback({...l,...extra}),null);
+});
+test("verifier adapter expires, segregates session tokens, and removes corrupted state",()=>{
+  const c=load("src/lib/recoveryClient.ts",id=>id==="./deploymentIsolation"?d:id==="./passwordRecovery"?r:require(id));
+  const map=new Map(); const tab={getItem:k=>map.get(k)??null,setItem:(k,v)=>map.set(k,v),removeItem:k=>map.delete(k)};
+  const a=c.recoveryStorage(tab,"one");
+  a.storage.setItem("one", "session-secret");
+  a.storage.setItem("one-code-verifier","verifier");
+  assert.equal(map.size,1);assert.ok(![...map.values()].join().includes("session-secret"));
+  const b=c.recoveryStorage(tab,"two");
+  assert.equal(b.storage.getItem("two"),null);
+  assert.equal(b.storage.getItem("two-code-verifier"),"verifier");
+  for(const k of map.keys())map.set(k,JSON.stringify({expiresAt:Date.now()-1,value:"verifier"}));
+  assert.equal(b.storage.getItem("two-code-verifier"),null);assert.equal(map.size,0);
 });

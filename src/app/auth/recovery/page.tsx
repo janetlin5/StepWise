@@ -1,9 +1,9 @@
 "use client";
 
 import Link from "next/link";
-import { useRef, useState, type FormEvent } from "react";
+import { useEffect, useRef, useState, type FormEvent } from "react";
 import { createRecoveryClient } from "@/lib/recoveryClient";
-import { beginRecovery, completeRecovery, requestRecovery, validRecoveryEmail, validRecoveryPassword,
+import { beginRecovery, completeRecovery, requestRecovery, recoveryCallback, recoveryEnabled, validRecoveryEmail, validRecoveryPassword,
   RECOVERY_ERROR, RECOVERY_URL, type RecoverySession } from "@/lib/passwordRecovery";
 
 const field = "mt-1 block min-h-12 w-full rounded-xl border border-slate-300 px-4 py-3 focus:outline-none focus:ring-2 focus:ring-cyan-600";
@@ -11,11 +11,23 @@ const button = "min-h-12 rounded-full bg-cyan-700 px-5 py-3 font-semibold text-w
 
 export default function RecoveryPage() {
   const [email, setEmail] = useState("");
-  const [code, setCode] = useState("");
+  const [message, setMessage] = useState("");
+  const callback = useRef<string | null>(null);
+  const [callbackReady, setCallbackReady] = useState(false);
+  useEffect(() => {
+    if (!recoveryEnabled(process.env.NEXT_PUBLIC_STEPWISE_DEPLOYMENT, window.location.origin)) return;
+    if (window.location.search || window.location.hash) {
+      callback.current = recoveryCallback(window.location);
+      window.history.replaceState(null, "", window.location.pathname);
+      queueMicrotask(() => {
+        setCallbackReady(Boolean(callback.current));
+        if (!callback.current) setMessage(RECOVERY_ERROR);
+      });
+    }
+  }, []);
   const [password, setPassword] = useState("");
   const [confirmation, setConfirmation] = useState("");
   const [totp, setTotp] = useState("");
-  const [message, setMessage] = useState("");
   const [session, setSession] = useState<RecoverySession | null>(null);
   const [busy, setBusy] = useState(false);
   const [finished, setFinished] = useState(false);
@@ -30,7 +42,7 @@ export default function RecoveryPage() {
   async function discard() {
     const previous = client.current;
     client.current = null;
-    if (previous) await previous.auth.dispose();
+    if (previous) { try { previous.clearVerifier(); } finally { await previous.dispose(); } }
   }
   async function run(task: () => Promise<void>) {
     if (lock.current || finished) return;
@@ -40,23 +52,27 @@ export default function RecoveryPage() {
     catch { setMessage(RECOVERY_ERROR); }
     finally { lock.current = false; setBusy(false); }
   }
-  async function sendCode() {
+  async function sendLink() {
     await run(async () => {
       if (!validRecoveryEmail(email.trim())) { setMessage("Enter a valid email address."); return; }
-      if (Date.now() < nextSend.current) { setMessage("Please wait at least one minute before requesting another code."); return; }
+      if (Date.now() < nextSend.current) { setMessage("Please wait at least one minute before requesting another link."); return; }
       nextSend.current = Date.now() + 60_000;
-      setMessage(await requestRecovery(auth(), email.trim()));
+      const recoveryAuth = auth();
+      client.current?.clearVerifier();
+      setMessage(await requestRecovery(recoveryAuth, email.trim()));
     });
   }
-  async function verify(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
+  async function verify() {
     await run(async () => {
       if (Date.now() >= verifyAttempts.current.resetAt) verifyAttempts.current = { count: 0, resetAt: Date.now() + 300_000 };
       if (verifyAttempts.current.count >= 5) { setMessage("Too many attempts. Wait five minutes before trying again."); return; }
       verifyAttempts.current.count++;
-      try { setSession(await beginRecovery(auth(), email.trim(), code)); setMessage(""); }
+      const code = callback.current;
+      callback.current = null; setCallbackReady(false);
+      if (!code) { setMessage(RECOVERY_ERROR); return; }
+      try { setSession(await beginRecovery(auth(), code)); setMessage(""); }
       catch { await discard(); setMessage(RECOVERY_ERROR); }
-      finally { setCode(""); }
+      finally { client.current?.clearVerifier(); }
     });
   }
   async function change(event: FormEvent<HTMLFormElement>) {
@@ -69,23 +85,23 @@ export default function RecoveryPage() {
         () => client.current?.globalLogoutAcknowledged() === true);
       setPassword(""); setConfirmation(""); setTotp("");
       if (result === "verification-failed") {
-        // Fail closed, discard session; request fresh code rather than retry MFA blindly.
+        // Fail closed, discard session; request fresh link rather than retry MFA blindly.
         try { await auth().signOut({ scope: "local" }); } catch { /* discard */ }
-        setMessage("Recovery verification did not complete. Request a fresh email code, or contact the pilot organizer if your authenticator is unavailable.");
+        setMessage("Recovery verification did not complete. Request a fresh email link, or contact the pilot organizer if your authenticator is unavailable.");
       } else if (result === "complete") {
         setFinished(true); setMessage("Password updated and global sign-out confirmed. Sign in again with your new password.");
       } else {
         try { await auth().signOut({ scope: "local" }); } catch { /* discard private client */ }
         setFinished(true); setMessage("The password change or session revocation could not be confirmed. Contact the pilot organizer before retrying or using this account.");
       }
-      await discard(); setSession(null); setCode(""); setEmail("");
+      await discard(); setSession(null); setEmail("");
     });
   }
   async function cancelRecovery() {
     await run(async () => {
       try { await auth().signOut({ scope: "local" }); } catch { /* discard private client */ }
-      await discard(); setSession(null); setCode(""); setPassword(""); setConfirmation(""); setTotp("");
-      setMessage("Recovery canceled. Request a new code to start again.");
+      await discard(); setSession(null); setPassword(""); setConfirmation(""); setTotp("");
+      setMessage("Recovery canceled. Request a new link to start again.");
     });
   }
   return (
@@ -96,14 +112,14 @@ export default function RecoveryPage() {
         {process.env.NEXT_PUBLIC_STEPWISE_DEPLOYMENT !== "preview" ? (
           <p className="mt-4">Password recovery is not available in this environment.</p>
         ) : <>
-          <p className="mt-3 text-sm text-slate-600">For an existing account only. Use the protected staging recovery page. Never share your email code, authenticator code, or password.</p>
+          <p className="mt-3 text-sm text-slate-600">For an existing account only. Use the protected staging recovery page. Never share your recovery link, authenticator code, or password.</p>
           <p className="mt-2 text-sm"><a className="font-semibold text-cyan-800 underline" href={RECOVERY_URL}>Open the designated recovery page</a> if you are on another preview.</p>
-          {!finished && !session && <form onSubmit={verify} className="mt-6 space-y-4">
+          {!finished && !session && !callbackReady && <form onSubmit={e => { e.preventDefault(); void sendLink(); }} className="mt-6 space-y-4">
             <label className="block text-sm font-medium">Account email<input className={field} type="email" maxLength={254} autoComplete="email" required value={email} onChange={e => setEmail(e.target.value)} disabled={busy}/></label>
-            <button type="button" className="text-sm font-semibold text-cyan-800 underline disabled:opacity-50" onClick={sendCode} disabled={busy}>Send recovery code</button>
-            <label className="block text-sm font-medium">Email recovery code<input className={field} type="text" inputMode="numeric" pattern="[0-9]{6}" maxLength={6} autoComplete="one-time-code" required value={code} onChange={e => setCode(e.target.value)} disabled={busy}/></label>
-            <button type="submit" className={button} disabled={busy}>{busy ? "Please wait…" : "Verify recovery code"}</button>
+            <button type="submit" className={button} disabled={busy}>{busy ? "Please wait…" : "Send recovery link"}</button>
+            <p className="text-sm text-slate-600">Keep this tab open. Copy the reset link from your email and paste it into this same tab’s address bar within ten minutes. Do not open it in a new tab or share it.</p>
           </form>}
+          {!finished && !session && callbackReady && <button type="button" className={button + " mt-6"} disabled={busy} onClick={verify}>{busy ? "Please wait…" : "Continue recovery"}</button>}
           {!finished && session && <form onSubmit={change} className="mt-6 space-y-4">
             <p className="text-sm text-slate-600">Your recovery session is valid for up to five minutes. Use a new, unique password.</p>
             {session.factorId && <label className="block text-sm font-medium">Current authenticator code<input className={field} type="text" inputMode="numeric" pattern="[0-9]{6}" maxLength={6} autoComplete="off" required value={totp} onChange={e => setTotp(e.target.value)} disabled={busy}/></label>}
