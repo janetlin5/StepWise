@@ -1,0 +1,34 @@
+name: Staging live authentication (explicit approval)
+on:
+  push:
+    branches: [codex/schema-integrity-1a]
+    paths:
+      - '.github/workflows/staging-live-auth.yml'
+      - 'supabase/tests/staging_live_auth.mjs'
+permissions:
+  contents: read
+concurrency:
+  group: stepwise-staging-live-auth
+  cancel-in-progress: false
+jobs:
+  live-auth:
+    if: github.repository == 'janetlin5/StepWise' && github.ref == 'refs/heads/codex/schema-integrity-1a' && startsWith(github.event.head_commit.message, 'Run approved staging live-auth verification')
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    environment: stepwise-staging-auth-test
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Run protected preview API, live authentication and revocation tests
+        env:
+          STEPWISE_PREVIEW_SHARE_URL: ${{ secrets.STEPWISE_PREVIEW_SHARE_URL }}
+          STEPWISE_STAGING_ANON_KEY: ${{ secrets.STEPWISE_STAGING_ANON_KEY }}
+          STEPWISE_TEST_A_PASSWORD: ${{ secrets.STEPWISE_TEST_A_PASSWORD }}
+          STEPWISE_TEST_B_PASSWORD: ${{ secrets.STEPWISE_TEST_B_PASSWORD }}
+        run: node supabase/tests/staging_live_auth.mjs
+
+# Explicit staging test activation: 2026-12-26, disposable accounts only.

@@ -37,20 +37,40 @@ test('existing answer-check phrases remain supported', () => {
   }
 });
 
-test('client and tutor API accept short proposed answers through their attempt gates', () => {
-  for (const [file, name] of [
-    ['src/app/demo/page.tsx', 'hasFullAttemptSignal'],
-    ['src/app/api/demo-help/route.ts', 'hasSubmittedAnswerSignal'],
-  ]) {
-    const source = ts.createSourceFile(file, fs.readFileSync(file, 'utf8'), ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX);
-    const declaration = source.statements.find(node => ts.isFunctionDeclaration(node) && node.name?.text === name);
-    assert.ok(declaration);
-    const js = ts.transpileModule(declaration.getText(source), { compilerOptions: { target: ts.ScriptTarget.ES2020 } }).outputText;
-    const gate = new Function('hasProposedNumericAnswer', 'isCoordinateCheck', `${js}\nreturn ${name};`)(hasProposedNumericAnswer, coordinates.isCoordinateCheck);
-    assert.equal(gate('Is the vertex (0, -2)?'), true, file);
-    assert.equal(gate('Is the slope -6?'), true, file);
-    assert.equal(gate('Check my answer'), false, file);
+// The client now routes through the shared classifier; an intent to check
+// without a submitted answer must reach the API's clarification path.
+const turn = {};
+new Function('exports', 'require', ts.transpileModule(fs.readFileSync('src/lib/tutorTurnIntent.ts', 'utf8'), {
+  compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2020 },
+}).outputText)(turn, name => {
+  if (name === './answerCheckIntent') return mod.exports;
+  if (name === './answerExpression') return expression;
+  throw new Error('Unexpected runtime dependency: ' + name);
+});
+test('client routes short proposed answers and the API detects whether work was submitted', () => {
+  const page = fs.readFileSync('src/app/demo/page.tsx', 'utf8');
+  const route = fs.readFileSync('src/app/api/demo-help/route.ts', 'utf8');
+  // Ensure both boundaries actually invoke the classifier rather than testing
+  // a helper orphaned from the request flow.
+  for (const [file, source] of [['page', page], ['route', route]]) {
+    assert.match(source, /inferTutorTurnMode\s*\(/, file);
   }
+  const source = ts.createSourceFile('route.ts', route, ts.ScriptTarget.Latest, true, ts.ScriptKind.TS);
+  const declaration = source.statements.find(node => ts.isFunctionDeclaration(node) && node.name?.text === 'hasSubmittedAnswerSignal');
+  assert.ok(declaration);
+  const js = ts.transpileModule(declaration.getText(source), { compilerOptions: { target: ts.ScriptTarget.ES2020 } }).outputText;
+  const gate = new Function('hasProposedNumericAnswer', 'isCoordinateCheck', js + '\nreturn hasSubmittedAnswerSignal;')(hasProposedNumericAnswer, coordinates.isCoordinateCheck);
+  for (const text of ['Is the vertex (0, -2)?', 'Is the slope -6?', 'Is the directrix y = -2?', 'Is the probability .5?', 'is x = 6/2?', 'i think x = 3', 'I think that y = -1']) {
+    assert.equal(turn.inferTutorTurnMode(text, false), 'check_work', text);
+    assert.equal(gate(text), true, text);
+  }
+  assert.equal(turn.inferTutorTurnMode('Check my answer', true), 'check_work');
+  assert.equal(gate('Check my answer'), false);
+  for (const text of ['What is the slope?', 'Explain similar triangles', 'Do problem 2', 'I am confused about this answer', 'Is the vertex above the focus?', 'x = 3. Can we discuss factoring?']) {
+    assert.equal(turn.inferTutorTurnMode(text, true), 'general', text);
+  }
+  assert.equal(turn.inferTutorTurnMode('x = 6/2', false), 'general');
+  assert.equal(turn.inferTutorTurnMode('x = 6/2', true), 'check_work');
 });
 
 test('numeric answer framing is recognized without classifying a new problem as an answer', () => {

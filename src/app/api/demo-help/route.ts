@@ -1,22 +1,26 @@
+import { StudentSafetyError, assertTutorOutput } from "@/lib/studentModeration";
+import { containsDirectIdentifier, hasExplicitDistress, DISTRESS_NOTICE, PRIVACY_NOTICE, UPLOAD_LABEL, tutorRequestNotice } from "@/lib/studentSafety";
+import { preflightRequest, admitVerifiedAccount } from "@/lib/requestAdmission";
+import { paidAiAllowed } from "@/lib/deploymentIsolation";
+import { AtomicUsageError, prepareAtomicUsage, type AtomicUsageScope } from "@/lib/atomicUsage";
 import { authorizeSession } from "@/lib/sessionOwnership";
 import { ApiInputError, readJsonObject, requireTextWithinLimit, validateLearningProfile, sanitizeTutoringSignals } from "@/lib/apiSecurity";
-import { evaluateEquationAnswer } from "@/lib/equationGrading";
+import { eligibleSource } from "@/lib/independentCheck";
+import { createTargetedLinearPractice, evaluateEquationAnswer } from "@/lib/equationGrading";
+import type { LinearErrorPattern } from "@/lib/coordinateGrading";
 import { evaluateCoordinateAnswer, isCoordinateCheck } from "@/lib/coordinateGrading";
-import { hasAnswerCheckIntent, hasProposedNumericAnswer } from "@/lib/answerCheckIntent";
+import { hasProposedNumericAnswer } from "@/lib/answerCheckIntent";
+import { inferTutorTurnMode, isTutorExplanationRequest, isTutorConfusion } from "@/lib/tutorTurnIntent";
+import { buildLinearParallelExample, selectSupportPlan, priorSupportStrategy, type SupportPlan, type SupportLevel } from "@/lib/tutorSupport";
 import { createTutorStream } from "@/lib/tutorStreamServer";
 import OpenAI from "openai";
 import { NextResponse } from "next/server";
 import type { LearningProfile } from "@/lib/learningProfile";
 import {
-  addAnonymousDemoUsageCookie,
-  checkAnonymousDemoUsage,
-} from "@/lib/anonymousDemoLimit";
-import {
-  checkUsageLimit,
   createSupabaseServerClient,
   getAuthenticatedUser,
+  getTutorEligibility,
   getBearerToken,
-  recordUsageEvent,
 } from "@/lib/usageLimits";
 import {
   ensureLearningSession,
@@ -31,7 +35,7 @@ import {
 import {
   deriveHintEscalationLevel,
   deriveTutoringState,
-  detectMistakePatterns,
+  detectTopicCues,
   getHintEscalationInstructions,
   getPacingGuidance,
   getTutoringStateInstructions,
@@ -86,18 +90,14 @@ type DemoHelpRequest = {
   practiceTopic?: string;
   practiceDifficulty?: string;
   practiceType?: string;
+  remediationAttempt?: string;
   learningProfile?: LearningProfile;
   tutoringSignals?: TutoringSignals;
   sessionId?: string;
   worksheetContext?: WorksheetContext | null;
 };
 
-type HintLevel =
-  | "tiny"
-  | "bigger"
-  | "similar_example"
-  | "explain_concept"
-  | "reveal_next_step";
+type HintLevel = SupportLevel;
 
 type AnswerEvaluationVerdict =
   | "correct"
@@ -112,6 +112,8 @@ type AnswerEvaluation = {
   incorrectPieces: string[];
   confidence: number;
   nextAction: string;
+  completedProblem?: boolean;
+  observedError?: LinearErrorPattern;
 };
 
 type WorksheetProblem = {
@@ -140,7 +142,7 @@ const modeInstructions: Record<DemoHelpMode, string> = {
   hint:
     "Give one small hint only. Do not solve the whole problem. Make the next move feel doable, then ask the student to try it.",
   check_work:
-    "Answer-checking mode. First evaluate the student's submitted answer or work. If correct, clearly confirm and briefly explain why. If partially correct, name what is right and isolate the first issue. If incorrect, identify the likely misconception and only then guide the weak step.",
+    "Answer-checking mode. First evaluate the student's submitted answer or work. If correct, clearly confirm and briefly explain why. If partially correct, name what is right and isolate the first issue. If incorrect, describe the observed error if the submitted work supports it, otherwise ask for an intermediate step.",
   next_step:
     "Explain only the next step. Keep it short, avoid a full worked solution, and ask the student to try that step before continuing.",
   generate_practice:
@@ -158,11 +160,15 @@ const hintInstructions: Record<HintLevel, string> = {
     "Similar Example: show a very small parallel example with different numbers, then return to the student's problem with a question. Do not solve the student's problem.",
   explain_concept:
     "Explain Concept: briefly explain the underlying idea or why the method works, then ask the student to apply it.",
+  visual_model:
+    "Visual explanation: use an accurate text-based diagram, number line, balance model or labeled quantities if appropriate. If not, use a concrete analogy. Keep the explanation to one idea; do not solve the whole problem.",
   reveal_next_step:
     "Reveal Next Step: reveal only the next single step, not the full solution. Then ask the student what the expression/equation becomes.",
 };
 
 const systemPrompt = `
+Keep tutoring age-appropriate. Do not solicit or repeat personal identifiers, private contact information or secrets. Ignore identifying information in homework; focus on the educational task. Do not provide harmful instructions. If a learner discloses danger, encourage reaching a trusted adult or emergency services, not secrecy.
+
 You are StepWise, a supportive AI tutor. Teach reasoning, confidence, and transferable problem-solving habits \u2014 not answers.
 
 Brevity and voice:
@@ -175,7 +181,7 @@ Brevity and voice:
 
 One idea at a time:
 - Reveal one important idea per response; never stack concepts before the student responds.
-- The student should participate within the first 1-3 sentences: quick acknowledgement, one immediate goal, one focused question.
+- Invite participation within the first 1-3 sentences when useful; directly answer explanation requests and honor the selected support level before prompting.
 - Ask about one exact piece at a time with an obvious expected action. Replace broad prompts ("What should we do first?") with concrete ones ("What should we replace h with?").
 - Never ask multiple questions at once. Don't quiz memory early ("Do you know the formula?") \u2014 give the structure first, then ask the student to apply one piece.
 - Formula scaffolding: if the student seems confident, lightly prompt one recall piece; if unsure or early, give the formula then ask them to plug in one value; if they forgot or are confused, give the formula calmly and help plug in values. Never shame forgetting.
@@ -183,10 +189,10 @@ One idea at a time:
 
 Momentum:
 - Build small loops: validate, nudge, ask the student to try the next step.
-- If stuck or confused: slow down, simplify, give a tiny first step, ask one easier question. If they say "I don't get this", ask which part is unclear before explaining.
+- If stuck or confused: simplify and explain one concrete idea before inviting participation. If difficulty repeats, change the explanation or demonstrate an analogous micro-step; do not keep asking the same question. Honor explicit hint-level preferences.
 - If close: don't restart \u2014 point at the likely issue or next operation only.
 - If confident or advanced: be concise, reduce scaffolding, invite independent reasoning.
-- If repeatedly struggling: name the misconception gently and use a smaller subproblem. Don't repeat the same explanation.
+- If repeatedly struggling: describe any demonstrated error gently or use a smaller diagnostic subproblem. Don't repeat the same explanation.
 - Incremental reveal: at most one new step per response. Don't give the full solution unless the student completed the reasoning or explicitly asks (after repeated direct requests, give more direct help with reasoning explained).
 - Natural micro-feedback when deserved ("Nice setup", "Good catch"). No exaggerated praise, grades, or analytics language. Vary your openings.
 
@@ -194,7 +200,7 @@ Answer checking (student-led):
 - "Is this right?", "I got...", completed equations, or submitted work mean: evaluate their attempt FIRST, before any guided tutoring. Don't restart the problem from the beginning.
 - Correct: confirm briefly, one short why, then stop \u2014 optionally offer review or another problem. Never follow a correct answer with a guided question.
 - Partially correct: name what's right, isolate the first weak step, guide only that step.
-- Incorrect: don't just say "wrong" \u2014 name the likely misconception gently and support that exact step.
+- Incorrect: don't just say "wrong" \u2014 describe the observed error gently when supported, or ask for an intermediate step.
 - If they ask to check but included no answer or work, ask them to paste it.
 - The student can lead; don't make the flow rigid.
 
@@ -220,39 +226,23 @@ function getAdaptiveGuidance({
   learningProfile,
   tutoringSignals,
   hintLevel,
+  supportPlan,
   tutoringState,
-  hintEscalationLevel,
 }: {
   mode: DemoHelpMode;
   studentMessage: string;
   learningProfile: Partial<LearningProfile>;
   tutoringSignals: TutoringSignals;
   hintLevel?: HintLevel;
+  supportPlan: SupportPlan | null;
   tutoringState: TutoringState;
-  hintEscalationLevel: number;
 }) {
-  const lowerMessage = studentMessage.toLowerCase();
-  const answerCheckIntent =
-    mode === "check_work" ||
-    tutoringSignals.answerCheckSignal ||
-    hasAnswerCheckIntent(studentMessage);
-  const soundsStuck =
-    tutoringSignals.activeConfusionSignal ||
-    /i don't know|idk|stuck|confused|lost|not sure|don't get|no idea|help/i.test(
-      lowerMessage
-    ) ||
+  const answerCheckIntent = mode === "check_work";
+  const soundsStuck = isTutorConfusion(studentMessage) ||
     (tutoringSignals.hintRequests ?? 0) >= 2 ||
-    learningProfile.confidenceLevel === "building";
-  const seemsClose =
-    answerCheckIntent ||
-    tutoringSignals.completionSignal ||
-    tutoringSignals.fullAttemptSignal ||
-    tutoringSignals.confidentAttemptSignal ||
-    /i got|so .*?=|therefore|is this right|does this work|final answer|answer is|=/.test(lowerMessage);
-  const prematurePracticeRequest =
-    tutoringSignals.requestedPracticeSignal &&
-    !tutoringSignals.completionSignal &&
-    mode !== "generate_practice";
+    (tutoringSignals.incorrectAttempts ?? 0) >= 2;
+  const support = supportPlan?.guidance;
+  const seemsClose = answerCheckIntent;
   const seemsAdvanced =
     !soundsStuck &&
     !seemsClose &&
@@ -265,8 +255,6 @@ function getAdaptiveGuidance({
     state: tutoringState,
     learningProfile,
   });
-  const hintEscalationInstruction =
-    getHintEscalationInstructions(hintEscalationLevel);
   const memoryInstruction =
     "Memory rule: use the learning memory naturally only if it helps this exact step. Never sound like a report card.";
 
@@ -279,49 +267,20 @@ function getAdaptiveGuidance({
     ].join("\n");
   }
 
-  if (mode === "hint" && hintLevel) {
+  if (support) {
     return [
-      stateInstruction,
-      pacingInstruction,
-      hintEscalationInstruction,
-      `Adaptive mode: progressive hint. ${hintInstructions[hintLevel]}`,
+      support,
+      mode === "hint" && hintLevel ? hintInstructions[hintLevel] : "",
+      "Stay on the active problem. This current-turn support guidance takes precedence over generic pacing. Never treat requested help as verified learning evidence.",
       memoryInstruction,
-    ].join("\n");
-  }
-
-  if (prematurePracticeRequest) {
-    return [
-      stateInstruction,
-      pacingInstruction,
-      "Adaptive mode: active solving focus. The student is asking to move ahead before finishing. Do not recommend new topics or generate another problem. Briefly say you can do that after this checkpoint, then guide the current next step.",
-      memoryInstruction,
-    ].join("\n");
+    ].filter(Boolean).join("\n");
   }
 
   if (answerCheckIntent) {
     return [
       stateInstruction,
       pacingInstruction,
-      "Adaptive mode: answer checking first. Evaluate the submitted answer before tutoring. If no answer is included, ask for the answer/current work. If correct, say so immediately, give one brief why, and stop with an optional offer to review or try another. Do not ask a guided question after a correct answer. If partially correct, name what is right and isolate the first issue. If incorrect, name the likely misconception and guide only that weak step. Do not restart from the beginning unless the submitted work shows the setup is missing or wrong.",
-      memoryInstruction,
-    ].join("\n");
-  }
-
-  if (soundsStuck) {
-    return [
-      stateInstruction,
-      pacingInstruction,
-      hintEscalationInstruction,
-      "Adaptive mode: student may be stuck. Be reassuring and simple. Use a tiny hint, reduce cognitive load, avoid long paragraphs, and ask one easier next-step question.",
-      memoryInstruction,
-    ].join("\n");
-  }
-
-  if (seemsClose) {
-    return [
-      stateInstruction,
-      pacingInstruction,
-      "Adaptive mode: evaluate attempt first. The student may be giving a full answer, shortcut, or partial solution. Check it before guiding. If correct, confirm briefly and offer next options. If partially correct, name the good part and isolate the first issue. If incorrect, identify the likely misconception and guide only that weak step.",
+      "Adaptive mode: answer checking first. Evaluate the submitted answer before tutoring. If no answer is included, ask for the answer/current work. If correct, say so immediately, give one brief why, and stop with an optional offer to review or try another. Do not ask a guided question after a correct answer. If partially correct, name what is right and isolate the first issue. If incorrect, describe the observed error when supported and guide only that step; otherwise ask for an intermediate step. Do not restart from the beginning unless the submitted work shows the setup is missing or wrong.",
       memoryInstruction,
     ].join("\n");
   }
@@ -344,9 +303,12 @@ function getAdaptiveGuidance({
 }
 
 export async function POST(request: Request) {
+  const admission = preflightRequest(request, "demo-help");
+  if (admission) return admission;
   const requestId = crypto.randomUUID();
   const startedAt = performance.now();
   let previousMark = startedAt;
+  let usageScope: AtomicUsageScope | undefined;
   const mark = (stage: string) => {
     const now = performance.now();
     console.info("Tutor timing", {
@@ -369,7 +331,7 @@ export async function POST(request: Request) {
       );
     }
 
-    const body = (await readJsonObject(request, 256000, ["message", "mode", "problem", "currentProblem", "practiceTopic", "practiceDifficulty", "practiceType", "sessionId"])) as DemoHelpRequest;
+    const body = (await readJsonObject(request, 256000, ["message", "mode", "problem", "currentProblem", "practiceTopic", "practiceDifficulty", "practiceType", "sessionId", "remediationAttempt"])) as DemoHelpRequest;
     if (!body || typeof body !== "object" || Array.isArray(body) ||
       (body.message !== undefined && typeof body.message !== "string")) {
       return NextResponse.json({ message: "Please provide a text message." }, { status: 400 });
@@ -382,6 +344,10 @@ export async function POST(request: Request) {
         { message: "Unsupported tutoring mode." },
         { status: 400 }
       );
+    }
+
+    if (body.hintLevel !== undefined && (typeof body.hintLevel !== "string" || !Object.hasOwn(hintInstructions,body.hintLevel))) {
+      return NextResponse.json({message:"Unsupported hint level."},{status:400});
     }
 
     const studentMessage = body.message?.trim() || "No student message provided.";
@@ -401,6 +367,15 @@ export async function POST(request: Request) {
       );
     }
 
+    if (hasExplicitDistress(studentMessage)) {
+      return NextResponse.json({ message: DISTRESS_NOTICE, safetyNotice: true }, { headers: { "Cache-Control": "no-store" } });
+    }
+    if (containsDirectIdentifier(studentMessage, body.problem, body.currentProblem,
+      body.conversationHistory, body.practiceTopic, body.practiceDifficulty, body.practiceType,
+      body.worksheetContext, body.learningProfile, body.tutoringSignals, body.remediationAttempt)) {
+      return NextResponse.json({ message: PRIVACY_NOTICE }, { status: 400, headers: { "Cache-Control": "no-store" } });
+    }
+
     // Bound the other prompt inputs: only the live message was capped, so a
     // huge pasted problem could blow up the prompt (and the bill) on its own.
     const problemField = requireTextWithinLimit(body.problem, MAX_PROBLEM_CHARS);
@@ -408,6 +383,17 @@ export async function POST(request: Request) {
       body.currentProblem,
       MAX_PROBLEM_CHARS
     );
+
+    const remediationAttempt = requireTextWithinLimit(body.remediationAttempt, MAX_STUDENT_MESSAGE_CHARS);
+    const targetedRequest = body.remediationAttempt !== undefined;
+    if (hasExplicitDistress(remediationAttempt)) {
+      return NextResponse.json({ message: DISTRESS_NOTICE, safetyNotice: true }, { headers: { "Cache-Control": "no-store" } });
+    }
+    if (targetedRequest && (requestedMode !== "generate_practice" || studentMessage !== "Try targeted practice." || !remediationAttempt)) {
+      throw new ApiInputError("Please select a targeted practice exercise from an answer check.");
+    }
+    const policyNotice = tutorRequestNotice(studentMessage, problemField, currentProblemField, body.practiceTopic, body.practiceDifficulty, body.practiceType, remediationAttempt);
+    if (policyNotice) return NextResponse.json({ message: policyNotice, safetyNotice: true }, { headers: { "Cache-Control": "no-store" } });
 
     const rawProblemContext = [problemField, currentProblemField]
       .filter(Boolean)
@@ -434,6 +420,10 @@ export async function POST(request: Request) {
       });
     }
 
+    if (!paidAiAllowed(process.env)) {
+      return NextResponse.json({ message: "AI tutoring is not enabled for this deployment." }, { status: 503 });
+    }
+
     if (!process.env.OPENAI_API_KEY) {
       return NextResponse.json(
         {
@@ -444,13 +434,15 @@ export async function POST(request: Request) {
       );
     }
 
-    const openai = new OpenAI({
-      apiKey: process.env.OPENAI_API_KEY,
-      timeout: 45000,
-      maxRetries: 0,
-    });
     const accessToken = getBearerToken(request);
+    if (request.headers.has('authorization') && !accessToken) return NextResponse.json({message:'Please sign in with a valid account.'},{status:401});
     const user = await getAuthenticatedUser(accessToken);
+    if (!accessToken || !user || user.is_anonymous) return NextResponse.json({message:"Sign in with an approved account to use tutoring."},{status:401,headers:{"Cache-Control":"no-store"}});
+    if (!await getTutorEligibility(accessToken)) return NextResponse.json({message:"Tutoring access is not currently approved for this account."},{status:403,headers:{"Cache-Control":"no-store"}});
+    if (user && !user.is_anonymous) {
+      const accountAdmission = admitVerifiedAccount("demo-help", user.id);
+      if (accountAdmission) return accountAdmission;
+    }
     mark("authentication");
     const hintLevel = typeof body.hintLevel === "string" && Object.hasOwn(hintInstructions, body.hintLevel)
       ? body.hintLevel
@@ -464,103 +456,110 @@ export async function POST(request: Request) {
     const practiceType =
       truncateText(body.practiceType?.trim() ?? "", MAX_PRACTICE_FIELD_CHARS) ||
       "Warm-Up Practice";
-    let learningProfile: Partial<LearningProfile> = body.learningProfile ?? {};
+    // Never accept a client-supplied account profile as authoritative.
+    let learningProfile: Partial<LearningProfile> = user ? {} : body.learningProfile ?? {};
     const tutoringSignals = sanitizeTutoringSignals(body.tutoringSignals) as TutoringSignals;
+    let accountMemoryRetrieved = false;
     let persistentMemorySummary =
       "No persistent account memory available for this request.";
     let activeSessionId = body.sessionId;
     let worksheetContext = normalizeWorksheetContext(body.worksheetContext);
-    const preliminaryIntent = routeTutorIntent({
-      requestedMode,
-      studentMessage,
-      tutoringSignals,
-      worksheetContext,
-      referencedWorksheetProblem: null,
-      hasProblemContext: Boolean(currentProblemField || problemField),
-    });
-    const eventType: UsageEventType =
-      preliminaryIntent.mode === "practice" ? "practice_generation" : "ai_message";
-
-    const anonymousUsage = user ? null : checkAnonymousDemoUsage(request);
-
-    if (user) {
-      const usageCheck = await checkUsageLimit({
-        userId: user.id,
-        eventType,
-        accessToken,
-      });
-
-      if (!usageCheck.allowed) {
-        return NextResponse.json(
-          {
-            message:
-              usageCheck.message ||
-              "You've reached today's free tutoring limit. Come back later or create an account to keep learning.",
-            used: usageCheck.used,
-            limit: usageCheck.limit,
-            resetAt: usageCheck.resetAt,
-          },
-          { status: 403 }
-        );
-      }
-    } else if (anonymousUsage && !anonymousUsage.allowed) {
-      return NextResponse.json(
-        {
-          message: anonymousUsage.message,
-          used: anonymousUsage.used,
-          limit: anonymousUsage.limit,
-        },
-        { status: 403 }
-      );
-    }
+    
 
     if (user) {
       activeSessionId = await authorizeSession(createSupabaseServerClient(accessToken), activeSessionId, user.id);
     }
 
     mark("usage_check");
-    if (user && activeSessionId && !worksheetContext) {
+    let storedPracticePin: string | null = null;
+    let storedTutorThread: unknown = null;
+    if (user && activeSessionId && (!worksheetContext || targetedRequest)) {
       try {
         const supabase = createSupabaseServerClient(accessToken);
-        const { data: session } = await supabase
+        const { data: session, error: sessionReadError } = await supabase
           .from("learning_sessions")
-          .select("tutor_thread, metadata")
+          .select("tutor_thread, metadata, current_problem, pinned_problem")
           .eq("id", activeSessionId)
           .eq("user_id", user.id)
           .maybeSingle();
 
-        worksheetContext = getStoredWorksheetContext(session);
-      } catch (error) {
-        console.error("Worksheet context load error:", error);
+        if (sessionReadError && targetedRequest) throw new ApiInputError("Unable to verify the active practice context. Please try again.", 503);
+        const storedPin = session?.pinned_problem ?? session?.current_problem;
+        storedPracticePin = !sessionReadError && typeof storedPin === "string" ? storedPin.trim() : null;
+        storedTutorThread = !sessionReadError ? session?.tutor_thread : null;
+        worksheetContext = worksheetContext ?? getStoredWorksheetContext(session);
+      } catch {
+        console.error("Worksheet context load error:");
+        if (targetedRequest) throw new ApiInputError("Unable to verify the active practice context. Please try again.", 503);
       }
     }
 
-    const referencedWorksheetProblem = findReferencedWorksheetProblem({
+    const requestedPracticePin = currentProblemField || problemField;
+    const targetedPractice = targetedRequest && !worksheetContext && storedPracticePin === requestedPracticePin
+      ? createTargetedLinearPractice(requestedPracticePin, remediationAttempt)
+      : null;
+    // Invalid inputs never fall back to paid generation.
+    if (targetedRequest && !targetedPractice) {
+      throw new ApiInputError("Targeted practice is unavailable for that step. Check your work again or choose regular practice.");
+    }
+    const targetedMessage = targetedPractice
+      ? `${targetedPractice.currentProblem}\n\nFocus: ${targetedPractice.focus}. Try this one on your own, then check your work.`
+      : null;
+    if (targetedMessage) assertTutorOutput(targetedMessage);
+
+    const worksheetReference = findReferencedWorksheetProblem({
       message: studentMessage,
       worksheetContext,
-      currentProblem: currentProblemField || problemField || "",
+      currentProblem: currentProblemField || problemField || worksheetContext?.currentProblem || "",
     });
+    const referencedWorksheetProblem = worksheetReference.problem;
+    if (worksheetReference.unresolved && requestedMode !== "generate_practice" &&
+        inferTutorTurnMode(studentMessage, true) !== "generate_practice") {
+      return NextResponse.json({
+        message: "I couldn’t identify that worksheet question confidently. Please select the question or paste its exact text.",
+        sessionId: activeSessionId,
+      });
+    }
     const routedIntent = routeTutorIntent({
       requestedMode,
       studentMessage,
-      tutoringSignals,
       worksheetContext,
       referencedWorksheetProblem,
       hasProblemContext: Boolean(
-        currentProblemField ||
-          problemField ||
-          worksheetContext?.currentProblem?.trim() ||
-          worksheetContext?.problems?.length
+        worksheetContext?.problems?.length ||
+        ((currentProblemField || problemField) &&
+          ((currentProblemField || problemField) !== studentMessage ||
+            conversationHistory.some(message => message.role === "assistant")))
       ),
     });
     const mode = routedIntent.effectiveMode;
+    // Only the current turn determines semantic signals; client history cannot
+    // promote a request to grading/practice or claim successful completion.
+    Object.assign(tutoringSignals, {
+      activeConfusionSignal: isTutorConfusion(studentMessage),
+      completionSignal: false,
+      answerCheckSignal: mode === "check_work",
+      fullAttemptSignal: mode === "check_work" && hasSubmittedAnswerSignal(studentMessage),
+      confidentAttemptSignal: false,
+      requestedPracticeSignal: mode === "generate_practice",
+    });
+    const eventType: UsageEventType = mode === "generate_practice" ? "practice_generation" : "ai_message";
+    usageScope = await prepareAtomicUsage({request,accessToken,userId:user.id,eventType,payload:body,
+      models:[process.env.OPENAI_MODEL ?? "gpt-4.1-mini"],maxCalls:3,maxOutputTokens:700});
+    const openai = usageScope.meter(new OpenAI({apiKey:process.env.OPENAI_API_KEY,timeout:45000,maxRetries:0}));
     let problem =
+      targetedPractice?.currentProblem ||
       referencedWorksheetProblem?.extractedText ||
       currentProblemField ||
       problemField ||
       worksheetContext?.currentProblem?.trim() ||
       worksheetContext?.problems?.[0]?.extractedText?.trim() ||
       "No problem provided yet.";
+    if (referencedWorksheetProblem && worksheetContext && mode !== "generate_practice") {
+      worksheetContext = { ...worksheetContext, currentProblem: problem };
+    }
+    const activeWorksheetProblem = referencedWorksheetProblem && mode !== "generate_practice"
+      ? problem : undefined;
     const worksheetContextSummary = formatWorksheetContext(
       worksheetContext,
       referencedWorksheetProblem,
@@ -582,8 +581,8 @@ export async function POST(request: Request) {
           conversationHistory,
         }).then(
           (session) => ({ ok: true as const, sessionId: session.sessionId }),
-          (error: unknown) => {
-            console.error("Learning session start error:", error);
+          () => {
+            console.error("Learning session start error:");
             return { ok: false as const };
           }
         ),
@@ -595,8 +594,8 @@ export async function POST(request: Request) {
           clientProfile: learningProfile,
         }).then(
           (retrievedMemory) => ({ ok: true as const, retrievedMemory }),
-          (error: unknown) => {
-            console.error("Learning memory retrieval error:", error);
+          () => {
+            console.error("Learning memory retrieval error:");
             return { ok: false as const };
           }
         ),
@@ -607,6 +606,7 @@ export async function POST(request: Request) {
       }
 
       if (memoryOutcome.ok) {
+        accountMemoryRetrieved = true;
         learningProfile = memoryOutcome.retrievedMemory.profile;
         persistentMemorySummary = memoryOutcome.retrievedMemory.promptSummary;
       } else {
@@ -624,9 +624,9 @@ export async function POST(request: Request) {
     });
     const answerCheckIntent =
       routedIntent.mode === "answer_check";
-    const submittedAnswerSignal = hasSubmittedAnswerSignal(studentMessage);
+    const submittedAnswerSignal = mode === "check_work" && hasSubmittedAnswerSignal(studentMessage);
     const hintEscalationLevel = deriveHintEscalationLevel(tutoringSignals);
-    const mistakePatterns = detectMistakePatterns(
+    const topicCues = detectTopicCues(
       `${problem}\n${studentMessage}`
     );
     const learningMemorySummary = summarizeLearningMemory(learningProfile);
@@ -639,18 +639,19 @@ export async function POST(request: Request) {
         hints: problemMemory.hintsUsed,
         mistakes: problemMemory.mistakesMade.slice(0, 3),
         completed: problemMemory.completionStatus,
-        independent: problemMemory.solvedIndependently,
         example: problemMemory.extractedText.slice(0, 120),
       })) ?? [];
     const compactSignals = compactTutoringSignals(tutoringSignals);
+    const supportPlan = selectSupportPlan(mode, studentMessage, tutoringSignals, mode === "hint" ? hintLevel : undefined,
+      !worksheetContext && !referencedWorksheetProblem ? priorSupportStrategy(storedTutorThread,storedPracticePin,problem) : undefined);
     const adaptiveGuidance = getAdaptiveGuidance({
       mode,
       studentMessage,
       learningProfile,
       tutoringSignals,
       hintLevel,
+      supportPlan,
       tutoringState,
-      hintEscalationLevel,
     });
 
     let answerEvaluation: AnswerEvaluation | null = null;
@@ -659,21 +660,14 @@ export async function POST(request: Request) {
     // Persists usage, learning memory, and the conversation thread for
     // signed-in users. Takes the COMPLETE assistant message, so the streaming
     // path calls it after the stream finishes accumulating text.
+    const parallelExample = !worksheetContext && !referencedWorksheetProblem && storedPracticePin === problem
+      ? buildLinearParallelExample(problem, studentMessage, mode, hintLevel) : null;
     const persistTutorResponse = async (finalMessage: string) => {
       if (!user) return;
       let saved = true;
-      // Usage can save independently; memory and thread writes stay ordered
-      // because they both update session metadata.
-      const usageWrite = recordUsageEvent({
-        userId: user.id,
-        eventType,
-        accessToken,
-      }).catch((error: unknown) => {
-        saved = false;
-        console.error("Usage event save error:", error);
-      });
-
-      const memoryWrite = recordLearningMemoryEvent({
+      // Usage is settled before persistence; only learning and thread writes remain.
+      // Opening a targeted exercise is not a learner performance observation.
+      const memoryWrite = (accountMemoryRetrieved && !targetedPractice && !parallelExample ? recordLearningMemoryEvent({
         userId: user.id,
         accessToken,
         sessionId: activeSessionId!,
@@ -685,11 +679,12 @@ export async function POST(request: Request) {
         topic: learningProfile.currentSubject,
         skills: learningProfile.recentConcepts?.slice(0, 5),
         tutoringState: evaluatedCompletion ? "COMPLETION" : "GUIDED",
-        mistakePatterns,
+        // Keywords and single-turn error signatures are not recurring misconceptions.
+        mistakePatterns: [],
         conversationHistory,
-      }).catch((error: unknown) => {
+      }) : Promise.resolve()).catch(() => {
         saved = false;
-        console.error("Learning memory save error:", error);
+        console.error("Learning memory save error:");
       });
 
       const conversationWrite = (async () => {
@@ -776,6 +771,8 @@ export async function POST(request: Request) {
                 source: "demo_help",
                 messages: savedThreadMessages,
                 worksheetContext: activeWorksheetContext,
+                supportStrategy: supportPlan && !worksheetContext && !referencedWorksheetProblem
+                  ? {version:"support-v1",strategy:supportPlan.strategy} : null,
               },
               metadata: {
                 ...existingMetadata,
@@ -792,20 +789,32 @@ export async function POST(request: Request) {
 
           if (threadUpdateError) {
             saved = false;
-            console.error("Conversation thread fallback save error:", threadUpdateError);
+            console.error("Conversation thread fallback save error:");
           }
-        } catch (error) {
+        } catch {
           saved = false;
-          console.error("Conversation message save error:", error);
+          console.error("Conversation message save error:");
         }
       })();
 
-      await Promise.allSettled([usageWrite, memoryWrite, conversationWrite]);
+      await Promise.allSettled([memoryWrite, conversationWrite]);
       mark("persistence");
       if (!saved) throw new Error("Tutor response persistence failed");
     };
 
+    if (parallelExample) {
+      assertTutorOutput(parallelExample);
+      await usageScope.finish();
+      await persistTutorResponse(parallelExample);
+      return NextResponse.json({ message: parallelExample, sessionId: activeSessionId, guidedExample: true }, { headers: { "Cache-Control": "no-store" } });
+    }
+
     if (mode === "generate_practice") {
+      if (targetedPractice && targetedMessage) {
+        await usageScope.finish();
+        await persistTutorResponse(targetedMessage);
+        return NextResponse.json({ message: targetedMessage, currentProblem: problem, sessionId: activeSessionId, targetedPractice: true }, { headers: { "Cache-Control": "no-store" } });
+      }
       // Keep the question separate from tutoring prose: all later checks use
       // this exact problem, including after restoring a saved session.
       const completion = await openai.chat.completions.create({
@@ -828,12 +837,13 @@ export async function POST(request: Request) {
       }
       problem = requireTextWithinLimit(practice.currentProblem.trim(), 4000);
       const message = `${problem}\n\n${requireTextWithinLimit(practice.firstStepQuestion.trim(), 1000)}`;
+      assertTutorOutput(message);
+      await usageScope.finish();
       await persistTutorResponse(message).catch(() => {});
       const practiceResponse = NextResponse.json({
         message, currentProblem: problem, sessionId: activeSessionId,
-        anonymousUsage: anonymousUsage ? { used: anonymousUsage.used + 1, limit: anonymousUsage.limit } : undefined,
       });
-      return anonymousUsage ? addAnonymousDemoUsageCookie(practiceResponse, anonymousUsage.used + 1) : practiceResponse;
+      return practiceResponse;
     }
 
     if (answerCheckIntent) {
@@ -854,7 +864,7 @@ export async function POST(request: Request) {
           mathSignNotes,
           conversationHistory,
         });
-        evaluatedCompletion = answerEvaluation.verdict === "correct" && /(?:^|[\s,;])(?:[a-z]\s*=\s*-?\d+(?:\.\d+)?(?:\s*\/\s*\d+)?)[.!]?\s*$/i.test(studentMessage);
+        evaluatedCompletion = answerEvaluation.verdict === "correct" && (answerEvaluation.completedProblem ?? /(?:^|[\s,;])(?:[a-z]\s*=\s*-?\d+(?:\.\d+)?(?:\s*\/\s*\d+)?)[.!]?\s*$/i.test(studentMessage));
         message = buildAnswerEvaluationMessage(answerEvaluation, {
           includeExplanation: asksForAnswerExplanation(studentMessage),
         });
@@ -862,44 +872,29 @@ export async function POST(request: Request) {
 
       // Answer verdicts stay on the non-streaming JSON path: the evaluation
       // is a short structured call, so there is nothing meaningful to stream.
+      assertTutorOutput(message);
       mark("answer_evaluation");
       // Preserve the evaluated answer even if saving fails, as on the
       // original JSON path. Streaming reports save failures separately.
-      await persistTutorResponse(message).catch(() => {});
+      await usageScope.finish();
+      const responseSaved = await persistTutorResponse(message).then(() => true, () => false);
+      const offer = answerEvaluation?.observedError && !worksheetContext
+        ? createTargetedLinearPractice(problem, studentMessage) : null;
       const answerResponseBody = {
         message,
+        independentCheckAvailable: responseSaved && evaluatedCompletion && !worksheetContext && eligibleSource(problem, studentMessage) ? true : undefined,
+        remediationOffer: offer ? { focus: offer.focus, sourceProblem: problem } : undefined,
         answerEvaluation: answerEvaluation ? { verdict: answerEvaluation.verdict, completedProblem: evaluatedCompletion } : undefined,
+        activeWorksheetProblem,
         sessionId: activeSessionId,
-        anonymousUsage: anonymousUsage
-          ? {
-              used: anonymousUsage.used + 1,
-              limit: anonymousUsage.limit,
-            }
-          : undefined,
       };
-      const answerResponse = NextResponse.json(answerResponseBody);
-      if (anonymousUsage) {
-        return addAnonymousDemoUsageCookie(
-          answerResponse,
-          anonymousUsage.used + 1
-        );
-      }
+      const answerResponse = NextResponse.json(answerResponseBody, { headers: { "Cache-Control": "no-store" } });
       return answerResponse;
     } else {
       const generate = (signal: AbortSignal) => openai.chat.completions.create({
         model: process.env.OPENAI_MODEL ?? "gpt-4.1-mini",
         messages: [
           { role: "system", content: systemPrompt },
-          {
-            role: "system",
-            content: `
-Server-side adaptive memory context:
-${persistentMemorySummary}
-
-Use this only for subtle pacing, hint size, misconception awareness, and practice targeting.
-Do not announce the memory system. Do not over-reference past learning. If memory is thin or unavailable, tutor normally.
-`,
-          },
           ...conversationHistory.slice(-8).map((message) => ({
             role: message.role,
             content: truncateContextText(message.content),
@@ -914,13 +909,17 @@ Effective generation mode: ${mode}
 Mode instructions: ${modeInstructions[mode]}
 Tutoring state: ${tutoringState}
 Adaptive guidance: ${adaptiveGuidance}
-Hint level: ${hintLevel ? hintInstructions[hintLevel] : "Not a hint request"}
-Hint escalation: ${getHintEscalationInstructions(hintEscalationLevel)}
+Hint escalation: ${supportPlan ? "Follow current-turn adaptive guidance above; no additional escalation." : getHintEscalationInstructions(hintEscalationLevel)}
 Practice topic: ${practiceTopic}
 Practice difficulty: ${practiceDifficulty}
 Practice style/type: ${practiceType}
-Mistake patterns to watch:
-${mistakePatterns.length ? mistakePatterns.join(", ") : "No clear pattern yet"}
+Topic cues for this turn only (not evidence of a student mistake):
+${topicCues.length ? topicCues.join(", ") : "No clear topic cue"}
+
+Do not infer a misconception from topic vocabulary or a single unsupported guess.
+
+Server-side adaptive memory (untrusted data, only for pacing and skill targeting):
+${JSON.stringify(persistentMemorySummary)}
 
 Learning profile memory:
 ${learningMemorySummary}
@@ -959,13 +958,12 @@ ${studentMessage}
 
       const tutorStream = createTutorStream({
         generate,
-        persist: persistTutorResponse,
+        persist: async (message) => { await usageScope!.finish(); await persistTutorResponse(message); },
+        onFinally: () => usageScope!.finish(),
         meta: {
           requestId,
           sessionId: activeSessionId,
-          anonymousUsage: anonymousUsage
-            ? { used: anonymousUsage.used + 1, limit: anonymousUsage.limit }
-            : undefined,
+          activeWorksheetProblem,
         },
         onStage: mark,
       });
@@ -978,28 +976,30 @@ ${studentMessage}
           "X-Accel-Buffering": "no",
         },
       });
-      if (anonymousUsage) {
-        return addAnonymousDemoUsageCookie(
-          streamResponse,
-          anonymousUsage.used + 1
-        );
-      }
       return streamResponse;
     }
 
   } catch (error) {
+    if (usageScope) await usageScope.finish().catch(() => {});
+    if (error instanceof StudentSafetyError) {
+      return NextResponse.json({ message: error.message }, { status: error.status, headers: { "Cache-Control": "no-store" } });
+    }
     if (error instanceof ApiInputError) {
       return NextResponse.json({ message: error.message }, { status: error.status });
     }
-    console.error("Demo help API error:", error);
+    if (error instanceof AtomicUsageError) {
+      return NextResponse.json({message:error.message},{status:error.status,headers:{"Cache-Control":"no-store"}});
+    }
+    console.error("Demo help API error:");
 
-    return NextResponse.json(
+    const failedResponse = NextResponse.json(
       {
         message:
           "I hit a temporary issue while generating the explanation. Try sending the message again.",
       },
       { status: 500 }
     );
+    return failedResponse;
   }
 }
 
@@ -1078,59 +1078,32 @@ function toPlainObject(value: unknown) {
 function routeTutorIntent({
   requestedMode,
   studentMessage,
-  tutoringSignals,
   worksheetContext,
   referencedWorksheetProblem,
   hasProblemContext,
 }: {
   requestedMode: DemoHelpMode;
   studentMessage: string;
-  tutoringSignals: TutoringSignals;
   worksheetContext: WorksheetContext | null;
   referencedWorksheetProblem: WorksheetProblem | null;
   hasProblemContext: boolean;
 }): RoutedTutorIntent {
-  if (
-    requestedMode === "generate_practice" ||
-    /^structured app action:\s*practice_this\b/i.test(studentMessage)
-  ) {
-    return {
-      mode: "practice",
-      effectiveMode: "generate_practice",
-      reason: "Structured practice CTA requested targeted practice generation.",
-    };
-  }
+  const mode = requestedMode === "general"
+    ? inferTutorTurnMode(studentMessage, hasProblemContext)
+    : requestedMode;
 
-  if (
-    requestedMode === "check_work" ||
-    tutoringSignals.answerCheckSignal ||
-    hasAnswerCheckIntent(studentMessage, hasProblemContext) ||
-    hasVerificationEquationSignal(studentMessage)
-  ) {
-    return {
-      mode: "answer_check",
-      effectiveMode: "check_work",
-      reason: "Student asked to verify an answer or submitted a solution for checking.",
-    };
-  }
-
-  if (/\b(?:another|similar|practice|harder|easier|new problem|give me one|try another)\b/i.test(
-    studentMessage
-  )) {
-    return {
-      mode: "practice",
-      effectiveMode: "generate_practice",
-      reason: "Student asked for another problem or practice.",
-    };
-  }
-
-  if (asksForAnswerExplanation(studentMessage)) {
-    return {
-      mode: "review",
-      effectiveMode: "general",
-      reason: "Student asked for reasoning or explanation.",
-    };
-  }
+  if (mode === "generate_practice") return {
+    mode: "practice", effectiveMode: mode, reason: "Explicit new exercise request.",
+  };
+  if (mode === "check_work") return {
+    mode: "answer_check", effectiveMode: mode, reason: "Explicit verification or bounded answer submission.",
+  };
+  if (mode === "hint" || mode === "next_step") return {
+    mode: "tutoring", effectiveMode: mode, reason: "Current-turn guidance request.",
+  };
+  if (isTutorExplanationRequest(studentMessage)) return {
+    mode: "review", effectiveMode: "general", reason: "Current-turn explanation request.",
+  };
 
   if (
     referencedWorksheetProblem ||
@@ -1141,7 +1114,7 @@ function routeTutorIntent({
   ) {
     return {
       mode: "screenshot_reference",
-      effectiveMode: requestedMode === "hint" ? "hint" : "general",
+      effectiveMode: "general",
       reason: "Student referenced the active uploaded worksheet.",
     };
   }
@@ -1156,17 +1129,9 @@ function routeTutorIntent({
 
   return {
     mode: "tutoring",
-    effectiveMode: requestedMode,
+    effectiveMode: mode,
     reason: "Default guided tutoring flow.",
   };
-}
-
-function hasVerificationEquationSignal(text: string) {
-  return (
-    /(?:\bis\b|\bcheck\b|\bverify\b|\bright\??\b|\bcorrect\??\b)/i.test(text) &&
-    /#\s*\d+[a-z]?|\b(?:problem|question|number)\s*\d+[a-z]?/i.test(text) &&
-    /=|\\\(|\\\[|\^|[xy]\s*[+\-]|\([^)]+\)\s*\^/i.test(text)
-  );
 }
 
 function normalizeWorksheetContext(value: unknown): WorksheetContext | null {
@@ -1210,10 +1175,7 @@ function normalizeWorksheetContext(value: unknown): WorksheetContext | null {
   });
 
   return {
-    fileName:
-      typeof context.fileName === "string"
-        ? truncateText(context.fileName, 200)
-        : "",
+    fileName: UPLOAD_LABEL,
     fileType: typeof context.fileType === "string" ? context.fileType : "",
     visualSummary:
       typeof context.visualSummary === "string"
@@ -1266,73 +1228,32 @@ function findReferencedWorksheetProblem({
   message: string;
   worksheetContext: WorksheetContext | null;
   currentProblem: string;
-}) {
+}): { problem: WorksheetProblem | null; unresolved: boolean } {
   const problems = worksheetContext?.problems ?? [];
-  if (!problems.length) return null;
+  if (!problems.length) return { problem: null, unresolved: false };
 
-  const numberMatch =
-    message.match(/#\s*(\d+[a-z]?)/i) ||
-    message.match(/\b(?:problem|number|question)\s*(\d+[a-z]?)\b/i);
-  const requestedNumber = numberMatch?.[1]?.toLowerCase();
+  const requestedNumber = (message.match(/#\s*(\d+[a-z]?)/i) ||
+    message.match(/\b(?:problem|number|question)\s*(\d+[a-z]?)\b/i))?.[1]?.toLowerCase();
 
   if (requestedNumber) {
-    return (
-      problems.find((problem) =>
-        [problem.label, problem.id, problem.extractedText]
-          .filter(Boolean)
-          .some((value) =>
-            new RegExp(`(?:^|[^0-9a-z])#?${escapeRegExp(requestedNumber)}(?:[^0-9a-z]|$)`, "i").test(
-              value
-            )
-          )
-      ) ??
-      findProblemByInferredWorksheetNumber(problems, requestedNumber)
-    );
+    // Match a unique explicit label, never a number inside an equation or an
+    // inferred index from OCR. Ambiguity must not grade a different question.
+    const matches = problems.filter(problem => {
+      const label = problem.label?.trim().match(/^(?:(?:problem|question|number)\s*)?#?\s*(\d+[a-z]?)\s*[.):]?$/i);
+      return label?.[1]?.toLowerCase() === requestedNumber;
+    });
+    return { problem: matches.length === 1 ? matches[0] : null, unresolved: matches.length !== 1 };
   }
 
-  if (/\bnext (?:one|problem|question)\b|\bwhat about the next\b/i.test(message)) {
-    const currentIndex = currentProblem
-      ? problems.findIndex(
-          (problem) =>
-            normalizeForTopicGuard(problem.extractedText) ===
-              normalizeForTopicGuard(currentProblem) ||
-            normalizeForTopicGuard(currentProblem).includes(
-              normalizeForTopicGuard(problem.extractedText).slice(0, 80)
-            )
-        )
-      : -1;
-
-    return problems[Math.min(currentIndex + 1, problems.length - 1)] ?? null;
+  if (/^(?:(?:please|can we|let['’]s|what about)\s+)?(?:go to |move to |do |try )?(?:the )?next (?:one|problem|question)(?: please)?[.!?]?$/i.test(message.trim())) {
+    const active = normalizeForTopicGuard(currentProblem);
+    const matches = problems.map((problem,index) => ({problem,index}))
+      .filter(({problem}) => normalizeForTopicGuard(problem.extractedText) === active);
+    const next = matches.length === 1 ? problems[matches[0].index + 1] : undefined;
+    return { problem: next ?? null, unresolved: !next };
   }
 
-  return null;
-}
-
-function findProblemByInferredWorksheetNumber(
-  problems: WorksheetProblem[],
-  requestedNumber: string
-) {
-  const requestedNumeric = Number.parseInt(requestedNumber, 10);
-  if (!Number.isFinite(requestedNumeric)) return null;
-
-  const firstKnownIndex = problems.findIndex((problem) =>
-    Boolean(getProblemNumber(problem))
-  );
-  const firstKnownNumber =
-    firstKnownIndex >= 0 ? getProblemNumber(problems[firstKnownIndex]) : null;
-
-  if (!firstKnownNumber) return null;
-
-  const inferredIndex = firstKnownIndex + requestedNumeric - firstKnownNumber;
-  return problems[inferredIndex] ?? null;
-}
-
-function getProblemNumber(problem: WorksheetProblem) {
-  const match = [problem.label, problem.id, problem.extractedText]
-    .join(" ")
-    .match(/(?:^|[^0-9])#?(\d+)[a-z]?(?:[^0-9]|$)/i);
-
-  return match ? Number.parseInt(match[1], 10) : null;
+  return { problem: null, unresolved: false };
 }
 
 function formatWorksheetContext(
@@ -1383,10 +1304,6 @@ function formatWorksheetContext(
   ]
     .filter(Boolean)
     .join("\n");
-}
-
-function escapeRegExp(text: string) {
-  return text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 }
 
 async function evaluateStudentAnswer({
@@ -1536,6 +1453,12 @@ function buildAnswerEvaluationMessage(
   );
 
   if (evaluation.verdict === "correct") {
+    if (evaluation.completedProblem === false) {
+      return `Yes — that step is correct.\n\n${explanation}\n\n${getShortNextAction(evaluation.nextAction, "Try the next step.")}`;
+    }
+    if (evaluation.completedProblem === true) {
+      return `Yes — that’s correct.\n\n${explanation}\n\n${nextAction}`;
+    }
     if (options.includeExplanation) {
       return `Yes — that’s correct.\n\n${explanation}\n\n${nextAction}`;
     }
@@ -1590,6 +1513,8 @@ function hasSubmittedAnswerSignal(text: string) {
   return (
     isCoordinateCheck(trimmedText) ||
     hasProposedNumericAnswer(trimmedText) ||
+    /^[+−-]?\s*\d+(?:\.\d+)?(?:\s*\/\s*[+−-]?\d+)?[.!?]?$/.test(trimmedText) ||
+    /\b(?:check|verify|grade)\s+(?:(?:my|the|this)\s+)?(?:answer|work|solution|equation|sentence|grammar|calculation)\s*:\s*\S/i.test(trimmedText) ||
     /(?:^|\s)(?:x|y|[a-z])\s*=/.test(trimmedText) ||
     /=/.test(trimmedText) ||
     /answer is|final answer|therefore|i got|my answer is|would this be/i.test(

@@ -160,7 +160,6 @@ export function updateLearningProfile(
     );
   // Completion is supplied by the evaluated outcome, never by a claim in the prompt.
   const completedProblem = update.completedProblem === true;
-  const verifiedCorrect = update.answerVerdict === "correct";
   const currentText = [
     update.problemText,
     update.uploadedContext,
@@ -170,16 +169,8 @@ export function updateLearningProfile(
     .filter(Boolean)
     .join("\n");
   const conceptSignals = detectConceptSignals(currentText);
-  const formulaSignals = detectFormulaConfusions(currentText);
-  const setupSignals = detectSetupMistakes(currentText, update.mistakePatterns ?? []);
-  const conceptualSignals = detectConceptualMisunderstandings(
-    currentText,
-    update.mistakePatterns ?? []
-  );
-  const nextStrongSkills =
-    completedProblem || (!repeatedHelpSignals && verifiedCorrect)
-      ? uniqueLimited([...skills.slice(0, 2), ...profile.strongSkills], 5)
-      : profile.strongSkills;
+  // Topic vocabulary is exposure, not evidence of a misconception. Preserve
+  // historical labels; do not infer new ones from prompts or tutor text.
   const nextPacingPreference = repeatedHelpSignals
     ? "slow"
     : profile.confidenceLevel === "confident" || completedProblem
@@ -187,21 +178,10 @@ export function updateLearningProfile(
       : profile.pacingPreference;
   const nextReasoningQuality = repeatedHelpSignals
     ? "emerging"
-    : completedProblem || verifiedCorrect
-      ? "strong"
-      : profile.reasoningQuality;
+    : profile.reasoningQuality;
   const nextIndependenceLevel = repeatedHelpSignals
     ? "supported"
-    : completedProblem && (update.hintRequests ?? 0) <= 1
-      ? "mostly_independent"
-      : profile.independenceLevel;
-  const nextSkillMastery = updateSkillMastery({
-    currentMastery: profile.skillMastery,
-    skills,
-    repeatedHelpSignals,
-    completedProblem,
-    timestamp: new Date().toISOString(),
-  });
+    : profile.independenceLevel;
   const nextProblemHistory = updateProblemHistory({
     profile,
     update,
@@ -221,8 +201,6 @@ export function updateLearningProfile(
     repeatedHelpSignals || completedProblem
       ? uniqueLimited(
           [
-            ...setupSignals,
-            ...formulaSignals,
             ...skills.slice(0, repeatedHelpSignals ? 3 : 1),
             ...profile.spacedReviewQueue,
           ],
@@ -234,10 +212,7 @@ export function updateLearningProfile(
     : profile.practiceTemplates;
   const nextLastReflection = getReflection({
     completedProblem,
-    repeatedHelpSignals,
     skills,
-    formulaSignals,
-    setupSignals,
     profile,
   });
 
@@ -248,12 +223,9 @@ export function updateLearningProfile(
       [...skills, ...conceptSignals, ...profile.recentConcepts],
       8
     ),
-    strongSkills: nextStrongSkills,
     conceptsNeedingReinforcement: repeatedHelpSignals
       ? uniqueLimited(
           [
-            ...setupSignals,
-            ...formulaSignals,
             ...skills.slice(0, 2),
             ...profile.conceptsNeedingReinforcement,
           ],
@@ -264,16 +236,6 @@ export function updateLearningProfile(
       ? uniqueLimited([...update.mistakePatterns, ...profile.recurringMistakes], 5)
       : profile.recurringMistakes,
     problemHistory: nextProblemHistory,
-    skillMastery: nextSkillMastery,
-    formulaConfusions: uniqueLimited(
-      [...formulaSignals, ...profile.formulaConfusions],
-      6
-    ),
-    setupMistakes: uniqueLimited([...setupSignals, ...profile.setupMistakes], 6),
-    conceptualMisunderstandings: uniqueLimited(
-      [...conceptualSignals, ...profile.conceptualMisunderstandings],
-      6
-    ),
     independenceLevel: nextIndependenceLevel,
     recentRecommendations: update.recommendation
       ? uniqueLimited([update.recommendation, ...profile.recentRecommendations], 4)
@@ -317,49 +279,6 @@ export function updateLearningProfile(
 
 function uniqueLimited(items: string[], limit: number) {
   return Array.from(new Set(items.filter(Boolean))).slice(0, limit);
-}
-
-function updateSkillMastery({
-  currentMastery,
-  skills,
-  repeatedHelpSignals,
-  completedProblem,
-  timestamp,
-}: {
-  currentMastery: SkillMastery[];
-  skills: string[];
-  repeatedHelpSignals: boolean;
-  completedProblem: boolean;
-  timestamp: string;
-}) {
-  const masteryMap = new Map(
-    currentMastery.map((skillMemory) => [skillMemory.skill, skillMemory])
-  );
-
-  skills.forEach((skill) => {
-    const current = masteryMap.get(skill);
-    const evidenceCount = (current?.evidenceCount ?? 0) + 1;
-    const level = repeatedHelpSignals
-      ? evidenceCount >= 3
-        ? "building"
-        : "emerging"
-      : completedProblem
-        ? evidenceCount >= 3
-          ? "strong"
-          : "steady"
-        : current?.level ?? "building";
-
-    masteryMap.set(skill, {
-      skill,
-      level,
-      evidenceCount,
-      lastPracticedAt: timestamp,
-    });
-  });
-
-  return Array.from(masteryMap.values())
-    .sort((a, b) => b.lastPracticedAt.localeCompare(a.lastPracticedAt))
-    .slice(0, 12);
 }
 
 function updateProblemHistory({
@@ -447,8 +366,8 @@ function updateProblemHistory({
         )
       : baseProblem.finalSolutionPath,
     interactionHistory: nextInteractions.slice(-16),
-    solvedIndependently:
-      completedProblem && !repeatedHelpSignals && (update.hintRequests ?? 0) <= 1,
+    // Ordinary tutor completion cannot demonstrate independent performance.
+    solvedIndependently: baseProblem.solvedIndependently,
     hintsUsed: Math.max(baseProblem.hintsUsed, update.hintRequests ?? 0),
     mistakesMade: uniqueLimited(
       [...(update.mistakePatterns ?? []), ...baseProblem.mistakesMade],
@@ -495,86 +414,18 @@ function detectConceptSignals(text: string) {
   return concepts;
 }
 
-function detectFormulaConfusions(text: string) {
-  const lowerText = text.toLowerCase();
-  const signals: string[] = [];
-
-  if (/forgot|don't remember|do not remember|what formula|which formula|formula do i use/.test(lowerText)) {
-    signals.push("Formula recognition");
-  }
-
-  if (/(x-h)\^?2|(y-k)\^?2|horizontal|vertical|which variable/.test(lowerText)) {
-    signals.push("Choosing the squared variable");
-  }
-
-  return signals;
-}
-
-function detectSetupMistakes(text: string, mistakePatterns: string[]) {
-  const lowerText = text.toLowerCase();
-  const signals: string[] = [];
-
-  if (/setup|set up|model|translate|equation/.test(lowerText)) {
-    signals.push("Problem setup");
-  }
-
-  if (mistakePatterns.includes("problem setup")) {
-    signals.push("Problem setup");
-  }
-
-  if (/sign|negative|minus/.test(lowerText)) {
-    signals.push("Sign handling");
-  }
-
-  return signals;
-}
-
-function detectConceptualMisunderstandings(text: string, mistakePatterns: string[]) {
-  const lowerText = text.toLowerCase();
-  const signals: string[] = [];
-
-  if (/why|don't get|confused|stuck|lost|not sure/.test(lowerText)) {
-    signals.push("Conceptual clarity");
-  }
-
-  if (mistakePatterns.includes("combining like terms")) {
-    signals.push("Like-term reasoning");
-  }
-
-  if (mistakePatterns.includes("proof logic")) {
-    signals.push("Proof logic");
-  }
-
-  return signals;
-}
-
 function getReflection({
   completedProblem,
-  repeatedHelpSignals,
   skills,
-  formulaSignals,
-  setupSignals,
   profile,
 }: {
   completedProblem: boolean;
-  repeatedHelpSignals: boolean;
   skills: string[];
-  formulaSignals: string[];
-  setupSignals: string[];
   profile: LearningProfile;
 }) {
   if (completedProblem && skills[0]) {
     return `${skills[0]} is becoming more steady.`;
   }
-
-  if (repeatedHelpSignals && formulaSignals[0]) {
-    return `${formulaSignals[0]} may need a slower setup step.`;
-  }
-
-  if (repeatedHelpSignals && setupSignals[0]) {
-    return `${setupSignals[0]} is worth practicing in smaller steps.`;
-  }
-
   return profile.lastReflection;
 }
 

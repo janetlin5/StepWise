@@ -1,11 +1,12 @@
 export type TutorStreamMeta = {
   sessionId?: string;
+  activeWorksheetProblem?: string;
   anonymousUsage?: { used: number; limit: number };
 };
 
 export class TutorStreamError extends Error {
-  constructor(public readonly answerComplete: boolean) {
-    super(answerComplete
+  constructor(public readonly answerComplete: boolean, readonly safetyBlocked = false) {
+    super(safetyBlocked ? "I couldn’t provide a safely screened answer. Please try a different homework question or try again later." : answerComplete
       ? "I finished the answer, but couldn’t confirm it was saved. Please keep this page open."
       : "I lost the connection before the answer finished. The text above may be incomplete. You can send your question again.");
   }
@@ -63,13 +64,14 @@ export async function readTutorStream(response: Response, handlers: {
             if (!answerComplete) throw new TutorStreamError(false);
             complete = true;
             break;
-          case "error": throw new TutorStreamError(answerComplete);
+          case "error": throw new TutorStreamError(answerComplete, data.safety === true);
           default: throw new TutorStreamError(answerComplete);
         }
         if (complete) break;
       }
     }
-  } catch {
+  } catch (error) {
+    if (error instanceof TutorStreamError) throw error;
     throw new TutorStreamError(answerComplete);
   } finally {
     // Cancel a pending read on idle timeout, and stop reading after done.

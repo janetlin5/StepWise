@@ -1,28 +1,30 @@
 "use client";
 
-import { readAnonymousTranscript, writeAnonymousTranscript, clearAnonymousTranscript } from "@/lib/anonymousTranscript";
-import { getHomeworkReadingRegions, getHomeworkImageSize } from "@/lib/homeworkImage";
-import { hasAnswerCheckIntent, hasProposedNumericAnswer } from "@/lib/answerCheckIntent";
+import { containsDirectIdentifier, hasExplicitDistress, DISTRESS_NOTICE, PRIVACY_NOTICE, UPLOAD_LABEL, tutorRequestNotice } from "@/lib/studentSafety";
+
+import { accountWorkspaceUser, accountWorkspaceAuthorization } from "@/lib/accountWorkspace";
+import { clearAnonymousTranscript } from "@/lib/anonymousTranscript";
+import { getHomeworkReadingRegions, getHomeworkImageSize, HOMEWORK_IMAGE_ACCEPT, homeworkImageSelectionError } from "@/lib/homeworkImage";
+import { REEXPLAIN_PROMPT, type SupportLevel } from "@/lib/tutorSupport";
+import { inferTutorTurnMode, isTutorConfusion } from "@/lib/tutorTurnIntent";
 import Link from "next/link";
 import { readTutorStream, TutorStreamError } from "@/lib/tutorStreamClient";
 import ReactMarkdown from "react-markdown";
 import rehypeKatex from "rehype-katex";
 import remarkMath from "remark-math";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useEffectEvent, useRef, useState } from "react";
+import { createWorkspaceReadFence } from "@/lib/workspaceReadFence";
 import type { ChangeEvent, DragEvent, KeyboardEvent, PointerEvent } from "react";
 import AccountMenu from "@/components/AccountMenu";
 import BrandLogo from "@/components/BrandLogo";
 import HelpFeedbackButton from "@/components/HelpFeedbackButton";
 import {
   createDefaultLearningProfile,
-  loadLearningProfile,
-  saveLearningProfile,
   updateLearningProfile,
 } from "@/lib/learningProfile";
 import type { LearningProfile, ProblemSource } from "@/lib/learningProfile";
 import {
   deriveTutoringState,
-  detectMistakePatterns,
 } from "@/lib/tutoringState";
 import { supabase } from "@/lib/supabaseClient";
 
@@ -44,14 +46,10 @@ type PracticeOptions = {
   practiceTopic?: string;
   practiceDifficulty?: string;
   practiceType?: string;
+  remediationAttempt?: string;
 };
 
-type HintLevel =
-  | "tiny"
-  | "bigger"
-  | "similar_example"
-  | "explain_concept"
-  | "reveal_next_step";
+type HintLevel = SupportLevel;
 
 type HomeworkAnalysisResponse = {
   message?: string;
@@ -68,7 +66,13 @@ type HomeworkAnalysisResponse = {
 };
 
 type TutorHelpResponse = {
+  safetyNotice?: boolean;
+  guidedExample?: boolean;
+  activeWorksheetProblem?: string;
   currentProblem?: string;
+  independentCheckAvailable?: boolean;
+  remediationOffer?: { focus: string; sourceProblem: string };
+  targetedPractice?: boolean;
   answerEvaluation?: { verdict: "correct" | "partially_correct" | "incorrect" | "ambiguous"; completedProblem: boolean };
   message?: string;
   anonymousUsage?: AnonymousUsagePayload;
@@ -163,7 +167,6 @@ type PracticeQueueItem = {
 };
 
 const DEMO_LIMIT = 5;
-const anonymousDemoUsageCookie = "stepwise_demo_usage";
 
 const focusAreas = ["Problem setup", "Step-by-step reasoning", "Accuracy check"];
 
@@ -182,37 +185,6 @@ const emptyFocusHints = [
 
 const initialTutorMessage =
   "Let’s work through it together.\nPaste a problem, upload homework, or show me where you got stuck. I’ll help you reason through the next step.";
-
-function getAnonymousDemoUsageFromCookie() {
-  if (typeof document === "undefined") return 0;
-
-  const rawCookie = document.cookie
-    .split(";")
-    .map((cookie) => cookie.trim())
-    .find((cookie) => cookie.startsWith(`${anonymousDemoUsageCookie}=`));
-
-  if (!rawCookie) return 0;
-
-  try {
-    const rawValue = decodeURIComponent(
-      rawCookie.slice(anonymousDemoUsageCookie.length + 1)
-    );
-    // Signed format is "<json>.<signature>"; the server verifies the
-    // signature, the client only needs the JSON payload for the counter.
-    const signatureBoundary = rawValue.lastIndexOf("}.");
-    const payload = signatureBoundary >= 0
-      ? rawValue.slice(0, signatureBoundary + 1)
-      : rawValue;
-    const parsed = JSON.parse(payload) as { used?: number };
-    const used = Number(parsed.used);
-
-    if (!Number.isFinite(used) || used < 0) return 0;
-
-    return Math.min(Math.floor(used), DEMO_LIMIT);
-  } catch {
-    return 0;
-  }
-}
 
 const practiceTopics = [
   "Algebra",
@@ -364,6 +336,11 @@ const hintOptions: Array<{
     prompt: "Explain the concept behind this step.",
   },
   {
+    label: "Visual Explanation",
+    level: "visual_model",
+    prompt: "Explain this step using a simple visual model or concrete analogy.",
+  },
+  {
     label: "Reveal Next Step",
     level: "reveal_next_step",
     prompt: "Reveal only the next step, not the full solution.",
@@ -393,7 +370,11 @@ function MathMessage({ content }: { content: string }) {
       <ReactMarkdown
         remarkPlugins={[remarkMath]}
         rehypePlugins={[rehypeKatex]}
+        skipHtml
         components={{
+          // Do not turn tutor-generated content or restored history into external navigation or image requests.
+          a: ({ children }) => <span>{children}</span>,
+          img: () => null,
           p: ({ children }) => <p>{children}</p>,
           ul: ({ children }) => (
             <ul className="ml-5 list-disc space-y-1">{children}</ul>
@@ -522,22 +503,6 @@ function detectFocus(text: string) {
     subject: "Waiting for a problem",
     skills: focusAreas,
   };
-}
-
-function hasFullAttemptSignal(text: string) {
-  const trimmedText = text.trim();
-
-  if (!trimmedText) return false;
-
-  return (
-    hasProposedNumericAnswer(trimmedText) ||
-    /(?:^|\s)(?:x|y|[a-z])\s*=/.test(trimmedText) ||
-    /=/.test(trimmedText) ||
-    /answer is|final answer|therefore|i got|is this right|does this work/i.test(
-      trimmedText
-    ) ||
-    trimmedText.split(/\s+/).length >= 12
-  );
 }
 
 function getLearningRecommendation({
@@ -797,9 +762,62 @@ function normalizeCropRegion(crop: CropRegion) {
   };
 }
 
+// Mount the private workspace only for an account session. This is a UX
+// boundary, not authorization: the API independently verifies the live session
+// and student eligibility before paid dispatch.
 export default function DemoPage() {
+  const [gate, setGate] = useState<{ status: "loading" | "guest" | "error" } | { status: "account"; userId: string }>({ status: "loading" });
+  const [retry, setRetry] = useState(0);
+
+  useEffect(() => {
+    let active = true;
+    let received = false;
+    // Retire the legacy anonymous transcript without reading or migrating it.
+    try { clearAnonymousTranscript(window.sessionStorage); } catch { /* Storage unavailable. */ }
+    const timeout = window.setTimeout(() => {
+      if (active && !received) setGate({ status: "error" });
+    }, 10000);
+    const applySession = (session: { user: { id: string; is_anonymous?: boolean }; access_token: string } | null) => {
+      if (!active) return;
+      window.clearTimeout(timeout);
+      const userId = accountWorkspaceUser(session);
+      setGate(userId ? { status: "account", userId } : { status: "guest" });
+    };
+    const { data: { subscription } } = supabase.auth.onAuthStateChange((_event, session) => {
+      received = true;
+      applySession(session);
+    });
+    void supabase.auth.getSession().then(({ data, error }) => {
+      if (!active || received) return;
+      if (error) setGate({ status: "error" });
+      else applySession(data.session);
+    }).catch(() => {
+      if (active && !received) setGate({ status: "error" });
+    });
+    return () => { active = false; window.clearTimeout(timeout); subscription.unsubscribe(); };
+  }, [retry]);
+
+  if (gate.status === "account") return <AccountTutor key={gate.userId} expectedUserId={gate.userId} />;
+  return (
+    <main className="min-h-screen bg-[#f7fafc] px-5 py-12 text-slate-950">
+      <section className="mx-auto max-w-lg rounded-3xl bg-white p-7 shadow-sm ring-1 ring-slate-200">
+        <Link href="/" aria-label="StepWise home"><BrandLogo className="text-xl" /></Link>
+        <h1 className="mt-6 text-2xl font-bold">Personalized tutoring</h1>
+        <p role="status" className="mt-3 leading-7 text-slate-600">
+          {gate.status === "loading" ? "Checking account access…" : gate.status === "error" ? "We couldn’t check your account. You can still try sample practice." : "Personalized tutoring requires an eligible account. Try sample practice without signing in."}
+        </p>
+        <div className="mt-6 flex flex-wrap gap-3">
+          <Link href="/try" prefetch={false} className="rounded-full bg-cyan-700 px-5 py-3 text-sm font-semibold text-white">Try free practice</Link>
+          {gate.status !== "loading" && <Link href="/login" prefetch={false} className="rounded-full border border-slate-200 px-5 py-3 text-sm font-semibold">Sign in</Link>}
+          {gate.status === "error" && <button type="button" onClick={() => { setGate({ status: "loading" }); setRetry(value => value + 1); }} className="rounded-full border border-slate-200 px-5 py-3 text-sm font-semibold">Retry</button>}
+        </div>
+      </section>
+    </main>
+  );
+}
+
+function AccountTutor({ expectedUserId }: { expectedUserId: string }) {
   const chatEndRef = useRef<HTMLDivElement | null>(null);
-  const [anonymousStorageReady, setAnonymousStorageReady] = useState(false);
   const transcriptAuthRef = useRef<string | null | undefined>(undefined);
   const [problem, setProblem] = useState("");
   const [currentProblem, setCurrentProblem] = useState("");
@@ -817,10 +835,16 @@ export default function DemoPage() {
   const [attemptCount, setAttemptCount] = useState(0);
   const [incorrectAttempts, setIncorrectAttempts] = useState(0);
   const [verifiedProblemComplete, setVerifiedProblemComplete] = useState(false);
+  const [independentCheck, setIndependentCheck] = useState<{ sessionId: string; source: string; status: "offer" | "pending" | "passed" | "review" | "expired"; questions?: string[]; score?: number; difficulty?: "standard" | "challenge" } | null>(null);
+  const [checkAnswers, setCheckAnswers] = useState(["",""]);
+  const [checkNotice, setCheckNotice] = useState("");
+  // Only hold the latest turn's optional practice action in component memory.
+  const [remediationOffer, setRemediationOffer] = useState<{ focus: string; sourceProblem: string; sourceAttempt: string; sessionId: string } | null>(null);
   const [learningProfile, setLearningProfile] = useState<LearningProfile>(
     createDefaultLearningProfile
   );
   const [sessionId, setSessionId] = useState<string>(() => crypto.randomUUID());
+  const [uploadSelectionError,setUploadSelectionError]=useState("");
   const [uploadedFile, setUploadedFile] = useState<File | null>(null);
   const [uploadedFileDataUrl, setUploadedFileDataUrl] = useState("");
   const [uploadedOriginalFileDataUrl, setUploadedOriginalFileDataUrl] =
@@ -847,44 +871,41 @@ export default function DemoPage() {
   const tutorRequestLock = useRef(false);
   const [isSavingTutorResponse, setIsSavingTutorResponse] = useState(false);
   const [interruptedRequest, setInterruptedRequest] = useState<{
-    mode: HelpMode; studentMessage: string; options: PracticeOptions;
+    mode: HelpMode; studentMessage: string; options: PracticeOptions; requestId: string;
   } | null>(null);
   const [streamingMessageId, setStreamingMessageId] = useState<number | null>(null);
   const [thinkingLabel, setThinkingLabel] = useState(
     "Let's think through this together."
   );
   const [isLoggedIn, setIsLoggedIn] = useState(false);
-  const [currentUserId, setCurrentUserId] = useState<string | null>(null);
-  const [profileSyncReady, setProfileSyncReady] = useState(false);
+  const [readFence] = useState(createWorkspaceReadFence);
   const [serverLimitReached, setServerLimitReached] = useState(false);
   const [serverLimitMessage, setServerLimitMessage] = useState("");
   const [hintRequests, setHintRequests] = useState(0);
   const [hintMenuOpen, setHintMenuOpen] = useState(false);
   const [lastTutorMode, setLastTutorMode] = useState<HelpMode | null>(null);
   const [practicePickerOpen, setPracticePickerOpen] = useState(false);
-  const [checkpointPracticeState, setCheckpointPracticeState] = useState<
+  const [storedCheckpointPracticeState, setCheckpointPracticeState] = useState<
     "available" | "generating" | "practice_started" | "dismissed"
   >("available");
   const [usedCheckpointKey, setUsedCheckpointKey] = useState("");
   const [conversationHistory, setConversationHistory] = useState<
     ConversationSummary[]
   >([]);
-  const [isLoadingHistory, setIsLoadingHistory] = useState(false);
+  const [isLoadingRecentChats, setIsLoadingRecentChats] = useState(false);
+  const [isLoadingConversation, setIsLoadingConversation] = useState(false);
+  const isLoadingHistory = isLoadingRecentChats || isLoadingConversation;
   const [historyMessage, setHistoryMessage] = useState("");
   const [selectedPracticeTopic, setSelectedPracticeTopic] = useState("Algebra");
   const [selectedPracticeDifficulty, setSelectedPracticeDifficulty] =
     useState("Intermediate");
-  const [selectedPracticeStyle, setSelectedPracticeStyle] =
+  const [requestedPracticeStyle, setSelectedPracticeStyle] =
     useState("Guided step-by-step tutoring");
   const [practiceGoal, setPracticeGoal] = useState("");
-  const [selectedPracticeFocus, setSelectedPracticeFocus] = useState("");
+  const [requestedPracticeFocus, setSelectedPracticeFocus] = useState("");
   const [practiceContext, setPracticeContext] = useState("");
   const [confidenceCheckIn, setConfidenceCheckIn] =
     useState<ConfidenceLevel | null>(null);
-
-  useEffect(() => {
-    setLearningProfile(loadLearningProfile());
-  }, []);
 
   useEffect(() => {
     if (typeof window === "undefined") return;
@@ -893,43 +914,14 @@ export default function DemoPage() {
     const reviewPrompt = params.get("reviewPrompt")?.trim();
 
     if (reviewPrompt) {
-      setAttempt(reviewPrompt);
+      let active = true;
+      queueMicrotask(() => { if (active) setAttempt(current => current || reviewPrompt); });
+      return () => { active = false; };
     }
   }, []);
 
-  useEffect(() => {
-    saveLearningProfile(learningProfile);
-
-    if (!currentUserId || !profileSyncReady) return;
-
-    const syncTimer = window.setTimeout(() => {
-      void supabase.from("learning_profiles").upsert(
-        {
-          user_id: currentUserId,
-          profile: learningProfile,
-          preferred_tutoring_style: learningProfile.preferredTutoringStyle,
-          pacing_preference: learningProfile.pacingPreference,
-          independence_level: learningProfile.independenceLevel,
-          hint_detail_preference:
-            learningProfile.hintUsageFrequency === "high"
-              ? "more scaffolded"
-              : learningProfile.independenceLevel === "mostly_independent"
-                ? "concise"
-                : "balanced",
-          confidence_by_topic: learningProfile.confidenceByTopic,
-          recently_practiced_topics: learningProfile.recentConcepts.slice(0, 8),
-          evidence_count:
-            learningProfile.problemHistory.length +
-            learningProfile.tutoringStateHistory.length +
-            learningProfile.completedProblems,
-          updated_at: new Date().toISOString(),
-        },
-        { onConflict: "user_id" }
-      );
-    }, 500);
-
-    return () => window.clearTimeout(syncTimer);
-  }, [learningProfile, currentUserId, profileSyncReady]);
+  // Account learning profiles are server-owned. Local adaptation stays in memory
+  // and is never uploaded as a database record or shared across accounts.
 
   useEffect(() => {
     return () => {
@@ -939,98 +931,20 @@ export default function DemoPage() {
     };
   }, [uploadPreviewUrl]);
 
-  useEffect(() => {
-    let active = true;
-    let receivedAuthEvent = false;
-    setAccessStatus("loading");
-    const authTimeout = window.setTimeout(() => {
-      if (active && !receivedAuthEvent) setAccessStatus("error");
-    }, 10000);
-    const applySession = (session: { user: { id: string }; access_token: string } | null) => {
-      if (!active) return;
-      window.clearTimeout(authTimeout);
-      setAccessStatus("ready");
-      const userId = session?.user.id ?? null;
-      const previousUser = transcriptAuthRef.current;
-      if (previousUser !== userId) {
-        setServerLimitReached(false);
-        setServerLimitMessage("");
-      }
-      transcriptAuthRef.current = userId;
-      setIsLoggedIn(Boolean(session?.access_token));
-      setCurrentUserId(userId);
-      setProfileSyncReady(false);
-      if (userId) {
-        setAnonymousStorageReady(false);
-        try { clearAnonymousTranscript(window.sessionStorage); } catch { /* Unavailable storage. */ }
-        void loadRemoteLearningProfile(userId).finally(() => {
-          if (active) setProfileSyncReady(true);
-        });
-        const resumeSessionId = getSessionIdFromUrl();
-        if (resumeSessionId) void loadConversation(resumeSessionId);
-      } else {
-        if (previousUser === undefined) {
-          // Restore only after mount and confirmed anonymous authentication.
-          // Explicit saved-session links must not show a different local chat.
-          if (!getSessionIdFromUrl()) {
-            try {
-              const stored = readAnonymousTranscript(window.sessionStorage);
-              if (stored) {
-                setSessionId(stored.sessionId);
-                setCurrentProblem(stored.currentProblem);
-                setProblem(stored.problem);
-                setAttempt(stored.draft);
-                if (stored.messages.length) setMessages(stored.messages);
-              }
-            } catch { /* Browser can deny access to sessionStorage itself. */ }
-          }
-        } else if (previousUser) {
-          // Never copy the account's transcript into anonymous storage on logout.
-          startNewConversation();
-        }
-        setAnonymousStorageReady(true);
-        setInteractions(getAnonymousDemoUsageFromCookie());
-      }
-    };
-    const { data: { subscription } } = supabase.auth.onAuthStateChange((_event, session) => {
-      receivedAuthEvent = true;
-      applySession(session);
-    });
-    void supabase.auth.getSession().then(({ data, error }) => {
-      if (!active || receivedAuthEvent) return;
-      if (error) setAccessStatus("error");
-      else applySession(data.session);
-    }).catch(() => {
-      if (active && !receivedAuthEvent) setAccessStatus("error");
-    });
-    return () => { active = false; window.clearTimeout(authTimeout); subscription.unsubscribe(); };
-  }, [authRetry]);
-
-  useEffect(() => {
-    if (!anonymousStorageReady || isLoggedIn || transcriptAuthRef.current !== null ||
-      isTutorRequestPending || streamingMessageId !== null || isExtracting) return;
-    try {
-      writeAnonymousTranscript(window.sessionStorage, {
-        version: 1, sessionId, messages, currentProblem, problem, draft: attempt,
-      });
-    } catch { /* Storage may be disabled. */ }
-  }, [anonymousStorageReady, isLoggedIn, isTutorRequestPending, streamingMessageId,
-    isExtracting, sessionId, messages, currentProblem, problem, attempt]);
-
   function getSessionIdFromUrl() {
     if (typeof window === "undefined") return "";
 
     return new URLSearchParams(window.location.search).get("sessionId") ?? "";
   }
 
-  async function loadRemoteLearningProfile(userId: string) {
+  async function loadRemoteLearningProfile(userId: string, stillCurrent: () => boolean) {
     const { data } = await supabase
       .from("learning_profiles")
       .select("profile")
       .eq("user_id", userId)
       .maybeSingle();
 
-    if (data?.profile) {
+    if (stillCurrent() && data?.profile) {
       setLearningProfile({
         ...createDefaultLearningProfile(),
         ...(data.profile as Partial<LearningProfile>),
@@ -1093,10 +1007,8 @@ export default function DemoPage() {
     };
   }
 
-  const accessReady = accessStatus === "ready";
-  const reachedDemoLimit = interactions >= DEMO_LIMIT;
-  const localDemoLocked = !isLoggedIn && reachedDemoLimit;
-  const usageLimitReached = localDemoLocked || serverLimitReached;
+  const accessReady = accessStatus === "ready" && isLoggedIn && !isLoadingConversation;
+  const usageLimitReached = serverLimitReached;
   const attachDisabled = !accessReady || usageLimitReached || isThinking || isTutorRequestPending || isExtracting;
   const needsReasoningPractice = incorrectAttempts >= 2;
   const hasActiveSession =
@@ -1165,21 +1077,12 @@ export default function DemoPage() {
         learningProfile,
       })
     : null;
-  const latestUserMessageLower = latestUserMessage.toLowerCase();
-  const activeConfusionSignal =
-    /i don't know|idk|stuck|confused|lost|not sure|help me|get started/.test(
-      latestUserMessageLower
-    );
-  const completionSignal =
-    /solved|finished|done|got it|answer is|i got|final answer|therefore/.test(
-      latestUserMessageLower
-    ) || /(?:so|therefore)\s+[a-z]\s*=/.test(latestUserMessageLower);
-  const fullAttemptSignal = hasFullAttemptSignal(latestUserMessage);
-  const answerCheckSignal = hasAnswerCheckIntent(latestUserMessage);
-  const confidentAttemptSignal =
-    /i got|i think|final answer|answer is|is this right|does this work/.test(
-      latestUserMessageLower
-    );
+  const activeConfusionSignal = isTutorConfusion(latestUserMessage);
+  const completionSignal = verifiedProblemComplete;
+  const latestTurnMode = inferTutorTurnMode(latestUserMessage, Boolean(currentProblem.trim() || problem.trim()));
+  const fullAttemptSignal = latestTurnMode === "check_work";
+  const answerCheckSignal = fullAttemptSignal;
+  const confidentAttemptSignal = fullAttemptSignal && !activeConfusionSignal;
   const currentTutoringSignals = {
     hintRequests,
     attemptCount,
@@ -1191,13 +1094,11 @@ export default function DemoPage() {
     fullAttemptSignal,
     answerCheckSignal,
     confidentAttemptSignal,
-    requestedPracticeSignal:
-      /practice|another|similar|harder|easier|review|next problem/.test(
-        latestUserMessageLower
-      ),
+    requestedPracticeSignal: latestTurnMode === "generate_practice",
   };
   const activeTutoringState = deriveTutoringState({
     mode: lastTutorMode ?? "general",
+    verifiedCompletion: verifiedProblemComplete,
     studentMessage: latestUserMessage || attempt || problem,
     learningProfile,
     tutoringSignals: currentTutoringSignals,
@@ -1218,6 +1119,9 @@ export default function DemoPage() {
     (lastTutorMode === "check_work" &&
       !completionSignal &&
       !demonstratedUnderstandingSignal);
+  const checkpointPracticeState = storedCheckpointPracticeState === "generating" ||
+    (learningRecommendation && usedCheckpointKey === getCheckpointKey(learningRecommendation))
+      ? storedCheckpointPracticeState : "available";
   const shouldShowRecommendation = Boolean(
     hasActiveSession &&
       hasLearningContext &&
@@ -1239,6 +1143,8 @@ export default function DemoPage() {
       : practiceState === "checkpoint"
         ? checkpointPracticeStyles
         : activePracticeStyles;
+  const selectedPracticeStyle = availablePracticeStyles.includes(requestedPracticeStyle)
+    ? requestedPracticeStyle : availablePracticeStyles[0];
   const practiceTitle =
     practiceState === "starter"
       ? "What would you like to practice today?"
@@ -1266,18 +1172,11 @@ export default function DemoPage() {
       !isThinking
   );
 
-  useEffect(() => {
-    if (!learningRecommendation) return;
-
-    const checkpointKey = getCheckpointKey(learningRecommendation);
-    if (checkpointKey !== usedCheckpointKey) {
-      setCheckpointPracticeState("available");
-    }
-  }, [learningRecommendation, usedCheckpointKey]);
-
   const availablePracticeFocusSkills =
     practiceFocusSkillsByTopic[selectedPracticeTopic] ??
     practiceFocusSkillsByTopic.Algebra;
+  const selectedPracticeFocus = availablePracticeFocusSkills.includes(requestedPracticeFocus)
+    ? requestedPracticeFocus : "";
   const latestAssistantMessageId = [...visibleMessages]
     .reverse()
     .find((message) => message.role === "assistant" && message.id !== 1)?.id;
@@ -1297,12 +1196,6 @@ export default function DemoPage() {
     }
     if (learningProfile.conceptsNeedingReinforcement[0]) {
       return `${learningProfile.conceptsNeedingReinforcement[0]} may need a slower step.`;
-    }
-    if (learningProfile.strongSkills[0]) {
-      return `${learningProfile.strongSkills[0]} is becoming more steady.`;
-    }
-    if (reasoningChecksPassed > 0) {
-      return "Your reasoning checks are getting stronger.";
     }
     if (learningProfile.recentConcepts[0]) {
       return `Recently practiced ${learningProfile.recentConcepts[0].toLowerCase()}.`;
@@ -1359,30 +1252,6 @@ export default function DemoPage() {
     });
   }, [messages, isThinking, shouldShowRecommendation]);
 
-  useEffect(() => {
-    if (!availablePracticeStyles.includes(selectedPracticeStyle)) {
-      setSelectedPracticeStyle(availablePracticeStyles[0]);
-    }
-  }, [availablePracticeStyles, selectedPracticeStyle]);
-
-  useEffect(() => {
-    if (
-      selectedPracticeFocus &&
-      !availablePracticeFocusSkills.includes(selectedPracticeFocus)
-    ) {
-      setSelectedPracticeFocus("");
-    }
-  }, [availablePracticeFocusSkills, selectedPracticeFocus]);
-
-  useEffect(() => {
-    if (!currentUserId) {
-      setConversationHistory([]);
-      return;
-    }
-
-    void loadConversationHistory();
-  }, [currentUserId]);
-
   function addMessage(role: Message["role"], content: string) {
     setMessages((currentMessages) => [
       ...currentMessages,
@@ -1394,34 +1263,12 @@ export default function DemoPage() {
     ]);
   }
 
-  function showDemoLimitMessage() {
-    if (
-      messages[messages.length - 1]?.content !==
-      "You've used the free demo sessions. Create a free account to continue learning."
-    ) {
-      addMessage(
-        "assistant",
-        "You've used the free demo sessions. Create a free account to continue learning."
-      );
-    }
-  }
-
   function canUseDemo() {
-    if (!accessReady) return false;
+    if (!accessReady || !isLoggedIn) return false;
     if (serverLimitReached) {
       showServerLimitMessage(serverLimitMessage);
       return false;
     }
-
-    if (isLoggedIn) {
-      return true;
-    }
-
-    if (localDemoLocked) {
-      showDemoLimitMessage();
-      return false;
-    }
-
     return true;
   }
 
@@ -1444,23 +1291,19 @@ export default function DemoPage() {
     const {
       data: { session },
     } = await supabase.auth.getSession();
-    const accessToken = session?.access_token;
-
-    setIsLoggedIn(Boolean(accessToken));
-
-    return accessToken
-      ? {
-          Authorization: `Bearer ${accessToken}`,
-        }
-      : {};
+    return accountWorkspaceAuthorization(session, expectedUserId);
   }
 
   async function loadConversationHistory() {
+    const ownsWorkspace = () => transcriptAuthRef.current === expectedUserId;
+    if (!ownsWorkspace()) return;
+    const current = readFence.begin("history", ownsWorkspace);
     try {
-      setIsLoadingHistory(true);
+      setIsLoadingRecentChats(true);
       setHistoryMessage("");
       const authHeaders = await getAuthHeaders();
 
+      if (!current()) return;
       if (!authHeaders.Authorization) {
         setConversationHistory([]);
         return;
@@ -1474,13 +1317,14 @@ export default function DemoPage() {
         message?: string;
       };
 
+      if (!current()) return;
       if (!response.ok) {
         throw new Error(data.message || "Conversation history could not load.");
       }
 
       setConversationHistory(data.conversations ?? []);
     } catch (error) {
-      console.error(error);
+      if (!current()) return;
       setHistoryMessage(
         getFriendlyClientError(
           error,
@@ -1488,15 +1332,19 @@ export default function DemoPage() {
         )
       );
     } finally {
-      setIsLoadingHistory(false);
+      if (current()) setIsLoadingRecentChats(false);
     }
   }
 
   async function loadConversation(sessionIdToLoad: string) {
+    const ownsWorkspace = () => transcriptAuthRef.current === expectedUserId;
+    if (tutorRequestLock.current || isExtracting || !ownsWorkspace()) return;
+    const current = readFence.begin("conversation", ownsWorkspace);
     try {
-      setIsLoadingHistory(true);
+      setIsLoadingConversation(true);
       setHistoryMessage("");
       const authHeaders = await getAuthHeaders();
+      if (!current() || !authHeaders.Authorization) return;
       const response = await fetch(
         `/api/conversations?sessionId=${encodeURIComponent(sessionIdToLoad)}`,
         {
@@ -1509,7 +1357,8 @@ export default function DemoPage() {
         message?: string;
       };
 
-      if (!response.ok || !data.session) {
+      if (!current() || tutorRequestLock.current) return;
+      if (!response.ok || !data.session || data.session.id !== sessionIdToLoad) {
         throw new Error(data.message || "Conversation could not load.");
       }
 
@@ -1519,20 +1368,14 @@ export default function DemoPage() {
         content: message.content,
       }));
 
-      setVerifiedProblemComplete(false);
+      resetConversationTransientState();
       setSessionId(data.session.id);
       const restoredProblem =
         data.session.pinned_problem ?? data.session.current_problem ?? "";
-
       setCurrentProblem(restoredProblem);
       setProblem(restoredProblem);
-      setUploadedFile(null);
-      setUploadedFileDataUrl("");
-      setUploadPreviewUrl("");
       setActiveWorksheetContext(getStoredWorksheetContext(data.session));
       setConfirmedUploadProblem(Boolean(restoredProblem));
-      setShowUploadConfirmation(false);
-      setConfidenceCheckIn(null);
       setMessages(
         loadedMessages.length
           ? loadedMessages
@@ -1552,7 +1395,7 @@ export default function DemoPage() {
         );
       }
     } catch (error) {
-      console.error(error);
+      if (!current()) return;
       setHistoryMessage(
         getFriendlyClientError(
           error,
@@ -1560,31 +1403,53 @@ export default function DemoPage() {
         )
       );
     } finally {
-      setIsLoadingHistory(false);
+      if (current()) setIsLoadingConversation(false);
     }
   }
 
-  function startNewConversation() {
-    try { clearAnonymousTranscript(window.sessionStorage); } catch { /* Storage unavailable. */ }
-    setSessionId(crypto.randomUUID());
+  function resetConversationTransientState() {
+    setRemediationOffer(null);
+    setIndependentCheck(null);
+    setCheckAnswers(["", ""]);
+    setCheckNotice("");
     setVerifiedProblemComplete(false);
-    setProblem("");
-    setCurrentProblem("");
     setAttempt("");
+    setAttemptCount(0);
+    setIncorrectAttempts(0);
+    setHintRequests(0);
+    setLastTutorMode(null);
+    setInterruptedRequest(null);
     setUploadedFile(null);
     setUploadedFileDataUrl("");
+    setUploadedOriginalFileDataUrl("");
+    setUploadedReadingViewDataUrls([]);
     setUploadPreviewUrl("");
+    setUploadSelectionError("");
     setHomeworkAnalysis(null);
     setActiveWorksheetContext(null);
-    setCheckpointPracticeState("available");
-    setUsedCheckpointKey("");
     setSelectedHomeworkProblemId("");
     setEditedExtractedProblem("");
+    setCropModeOpen(false);
+    setCropDraft(null);
+    setIsCropDragging(false);
     setConfirmedUploadProblem(false);
     setShowUploadConfirmation(false);
     setHintMenuOpen(false);
     setPracticePickerOpen(false);
+    setPracticeContext("");
+    setCheckpointPracticeState("available");
+    setUsedCheckpointKey("");
     setConfidenceCheckIn(null);
+  }
+
+  function startNewConversation() {
+    readFence.invalidate("conversation");
+    setIsLoadingConversation(false);
+    resetConversationTransientState();
+    try { clearAnonymousTranscript(window.sessionStorage); } catch { /* Storage unavailable. */ }
+    setSessionId(crypto.randomUUID());
+    setProblem("");
+    setCurrentProblem("");
     setMessages([
       {
         id: 1,
@@ -1688,6 +1553,7 @@ export default function DemoPage() {
       if (options.hintLevel === "explain_concept") {
         return "Explaining the concept...";
       }
+      if (options.hintLevel === "visual_model") return "Finding a clearer representation...";
       if (options.hintLevel === "reveal_next_step") {
         return "Revealing just the next step...";
       }
@@ -1761,17 +1627,12 @@ export default function DemoPage() {
     assistantMessage?: string,
     outcome?: TutorHelpResponse
   ) {
-    const eventFocus = detectFocus(outcome?.currentProblem || uploadedContext || currentProblem || problem || studentMessage);
-    const eventMistakes = detectMistakePatterns(
-      `${currentProblem}\n${problem}\n${studentMessage}\n${uploadedContext ?? ""}\n${
-        assistantMessage ?? ""
-      }`
-    );
-
+    const eventFocus = detectFocus(outcome?.currentProblem || outcome?.activeWorksheetProblem || uploadedContext || currentProblem || problem || studentMessage);
+    // A topic mention or a single submitted mistake is not evidence of a recurring misconception.
     setLearningProfile((currentProfile) =>
       updateLearningProfile(currentProfile, {
         subject: eventFocus.subject,
-        skills: outcome?.currentProblem ? eventFocus.skills : learningRecommendation?.skills ?? eventFocus.skills,
+        skills: (outcome?.currentProblem || outcome?.activeWorksheetProblem) ? eventFocus.skills : learningRecommendation?.skills ?? eventFocus.skills,
         recommendation: shouldShowRecommendation ? learningRecommendation?.title : undefined,
         mode,
         studentMessage,
@@ -1779,6 +1640,7 @@ export default function DemoPage() {
         assistantMessage,
         problemText:
           outcome?.currentProblem ||
+          outcome?.activeWorksheetProblem ||
           currentProblem.trim() ||
           problem.trim() ||
           uploadedContext?.trim() ||
@@ -1794,7 +1656,7 @@ export default function DemoPage() {
         hintRequests,
         answerVerdict: outcome?.answerEvaluation?.verdict,
         completedProblem: outcome?.answerEvaluation?.completedProblem === true,
-        mistakePatterns: eventMistakes,
+        mistakePatterns: [],
         tutoringState: outcome?.answerEvaluation?.completedProblem ? "COMPLETION" : outcome?.answerEvaluation?.verdict === "incorrect" ? "STRUGGLING" : "GUIDED",
       })
     );
@@ -1948,16 +1810,18 @@ export default function DemoPage() {
     readingViewDataUrls: string[] = []
   ) {
     const authHeaders = await getAuthHeaders();
+    const requestId = crypto.randomUUID();
     const response = await fetchWithTimeout(
       "/api/analyze-homework",
       {
         method: "POST",
         headers: {
           "Content-Type": "application/json",
+          "Idempotency-Key": requestId,
           ...authHeaders,
         },
         body: JSON.stringify({
-          fileName: file.name,
+          fileName: UPLOAD_LABEL,
           fileType: file.type,
           fileDataUrl,
           originalFileDataUrl: originalFileDataUrl !== fileDataUrl ? originalFileDataUrl : undefined,
@@ -1966,7 +1830,6 @@ export default function DemoPage() {
           targetPrompt,
           cropRegion,
           sessionId,
-          learningProfile,
           conversationHistory: messages.map((message) => ({
             role: message.role,
             content: message.content,
@@ -1984,7 +1847,7 @@ export default function DemoPage() {
     }
     const data = (await response.json()) as HomeworkAnalysisResponse;
 
-    if (response.status === 403) {
+    if (response.status === 403 || response.status === 429) {
       if (!isLoggedIn && typeof data.used === "number") {
         setInteractions(Math.min(data.used, data.limit ?? DEMO_LIMIT));
       }
@@ -2005,7 +1868,7 @@ export default function DemoPage() {
     targetPrompt = ""
   ): WorksheetContext {
     return {
-      fileName: file.name,
+      fileName: UPLOAD_LABEL,
       fileType: file.type,
       visualSummary: analysis.visualSummary ?? "",
       currentProblem: analysis.currentProblem ?? "",
@@ -2089,7 +1952,13 @@ export default function DemoPage() {
 
   async function handleUploadedFile(file: File) {
     if (!canUseDemo() || isThinking || isTutorRequestPending || isExtracting) return;
-
+    const selectionError=homeworkImageSelectionError(file);
+    setUploadSelectionError(selectionError??"");
+    if(selectionError)return;
+    setRemediationOffer(null);
+    setIndependentCheck(null);
+    setCheckAnswers(["",""]);
+    setCheckNotice("");
     setUploadedFile(file);
     setConfirmedUploadProblem(false);
     setHomeworkAnalysis(null);
@@ -2354,10 +2223,8 @@ export default function DemoPage() {
 
   function handleFileInput(event: ChangeEvent<HTMLInputElement>) {
     const file = event.target.files?.[0];
-
-    if (file) {
-      void handleUploadedFile(file);
-    }
+    event.target.value = "";
+    if (file) void handleUploadedFile(file);
   }
 
   function handleDrop(event: DragEvent<HTMLDivElement>) {
@@ -2384,96 +2251,8 @@ export default function DemoPage() {
     }
   }
 
-  function resolveWorksheetProblemReference(
-    studentMessage: string,
-    worksheetContext: WorksheetContext | null,
-    activeProblem: string
-  ) {
-    const problems = worksheetContext?.problems ?? [];
-    if (!problems.length) return null;
-
-    const numberMatch =
-      studentMessage.match(/#\s*(\d+[a-z]?)/i) ||
-      studentMessage.match(/\b(?:problem|number|question)\s*(\d+[a-z]?)\b/i);
-    const requestedNumber = numberMatch?.[1]?.toLowerCase();
-
-    if (requestedNumber) {
-      return (
-        problems.find((detectedProblem) =>
-          [
-            detectedProblem.label,
-            detectedProblem.id,
-            detectedProblem.extractedText,
-          ].some((value) =>
-            new RegExp(
-              `(?:^|[^0-9a-z])#?${escapeRegExp(requestedNumber)}(?:[^0-9a-z]|$)`,
-              "i"
-            ).test(value)
-          )
-        ) ??
-        findProblemByInferredWorksheetNumber(problems, requestedNumber)
-      );
-    }
-
-    if (
-      /\bnext (?:one|problem|question)\b|\bwhat about the next\b/i.test(
-        studentMessage
-      )
-    ) {
-      const currentIndex = activeProblem
-        ? problems.findIndex(
-            (detectedProblem) =>
-              normalizeText(detectedProblemText(detectedProblem)) ===
-                normalizeText(activeProblem) ||
-              normalizeText(activeProblem).includes(
-                normalizeText(detectedProblemText(detectedProblem)).slice(0, 80)
-              )
-          )
-        : -1;
-
-      return problems[Math.min(currentIndex + 1, problems.length - 1)] ?? null;
-    }
-
-    return null;
-  }
-
-  function detectedProblemText(problem: DetectedHomeworkProblem) {
-    return problem.extractedText;
-  }
-
-  function findProblemByInferredWorksheetNumber(
-    problems: DetectedHomeworkProblem[],
-    requestedNumber: string
-  ) {
-    const requestedNumeric = Number.parseInt(requestedNumber, 10);
-    if (!Number.isFinite(requestedNumeric)) return null;
-
-    const firstKnownIndex = problems.findIndex((problem) =>
-      Boolean(getProblemNumber(problem))
-    );
-    const firstKnownNumber =
-      firstKnownIndex >= 0 ? getProblemNumber(problems[firstKnownIndex]) : null;
-
-    if (!firstKnownNumber) return null;
-
-    const inferredIndex = firstKnownIndex + requestedNumeric - firstKnownNumber;
-    return problems[inferredIndex] ?? null;
-  }
-
-  function getProblemNumber(problem: DetectedHomeworkProblem) {
-    const match = [problem.label, problem.id, problem.extractedText]
-      .join(" ")
-      .match(/(?:^|[^0-9])#?(\d+)[a-z]?(?:[^0-9]|$)/i);
-
-    return match ? Number.parseInt(match[1], 10) : null;
-  }
-
   function normalizeText(text: string) {
     return text.toLowerCase().replace(/\s+/g, " ").trim();
-  }
-
-  function escapeRegExp(text: string) {
-    return text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
   }
 
   function getCheckpointKey(
@@ -2487,43 +2266,59 @@ export default function DemoPage() {
     ].join("|");
   }
 
+  async function requestIndependentCheck(action: "start" | "submit") {
+    if (!independentCheck || independentCheck.sessionId !== sessionId || independentCheck.source !== currentProblem.trim() ||
+        tutorRequestLock.current || !accessReady || !isLoggedIn) return;
+    const context = independentCheck;
+    tutorRequestLock.current = true;
+    setIsTutorRequestPending(true);
+    setCheckNotice("");
+    try {
+      const headers = await getAuthHeaders();
+      const response = await fetchWithTimeout("/api/mastery-check", {
+        method:"POST",headers:{"Content-Type":"application/json",...headers},
+        body:JSON.stringify({action,sessionId:context.sessionId,...(action==="submit"?{answers:checkAnswers}:{})})
+      },"The independent check took too long. Please retry.");
+      const data = await response.json();
+      if (!response.ok || data.safetyNotice) throw new Error(data.message || "The check could not be completed.");
+      if (!["pending","passed","review","expired"].includes(data.status)) throw new Error("Unexpected checkpoint response.");
+      setIndependentCheck({...context,status:data.status,questions:data.questions,score:data.score,difficulty:data.difficulty});
+      if (data.status!=="pending") setCheckAnswers(["",""]);
+    } catch(error) {
+      setCheckNotice(getFriendlyClientError(error,"The independent check was unavailable. Try again."));
+    } finally {
+      tutorRequestLock.current=false;setIsTutorRequestPending(false);
+    }
+  }
+
   async function requestTutorHelp(
     mode: HelpMode,
     studentMessage: string,
-    options: PracticeOptions = {}
+    options: PracticeOptions = {},
+    requestId: string = crypto.randomUUID()
   ): Promise<boolean> {
     if (tutorRequestLock.current || isThinking || isTutorRequestPending || !canUseDemo()) return false;
 
-    const referencedWorksheetProblem = resolveWorksheetProblemReference(
-      studentMessage,
-      activeWorksheetContext,
-      currentProblem.trim() || problem.trim()
-    );
     const effectiveCurrentProblem =
-      referencedWorksheetProblem?.extractedText ||
       currentProblem.trim() ||
       problem.trim() ||
       activeWorksheetContext?.currentProblem?.trim() ||
       activeWorksheetContext?.problems?.[0]?.extractedText?.trim() ||
       studentMessage.trim();
 
-    if (
-      referencedWorksheetProblem?.extractedText &&
-      referencedWorksheetProblem.extractedText !== currentProblem.trim()
-    ) {
-      setCurrentProblem(referencedWorksheetProblem.extractedText);
-      setProblem(referencedWorksheetProblem.extractedText);
-      setActiveWorksheetContext((currentContext) =>
-        currentContext
-          ? {
-              ...currentContext,
-              currentProblem: referencedWorksheetProblem.extractedText,
-            }
-          : currentContext
-      );
+    function applyWorksheetPin(next: string | undefined) {
+      if (!next || next === effectiveCurrentProblem) return;
+      setVerifiedProblemComplete(false);
+      setCurrentProblem(next);
+      setProblem(next);
+      setActiveWorksheetContext(context => context ? { ...context, currentProblem: next } : context);
     }
 
     tutorRequestLock.current = true;
+    setRemediationOffer(null);
+    setIndependentCheck(null);
+    setCheckAnswers(["",""]);
+    setCheckNotice("");
     setInterruptedRequest(null);
     setIsTutorRequestPending(true);
     let streamedMessageId: number | null = null;
@@ -2538,6 +2333,7 @@ export default function DemoPage() {
           method: "POST",
           headers: {
             "Content-Type": "application/json",
+            "Idempotency-Key": requestId,
             ...authHeaders,
           },
           body: JSON.stringify({
@@ -2548,35 +2344,15 @@ export default function DemoPage() {
             sessionId,
             worksheetContext: activeWorksheetContext,
             ...options,
-            learningProfile,
             tutoringSignals: {
               ...currentTutoringSignals,
-              activeConfusionSignal:
-                currentTutoringSignals.activeConfusionSignal ||
-                /i don't know|idk|stuck|confused|lost|not sure|don't get|no idea|help/i.test(
-                  studentMessage
-                ),
-              completionSignal:
-                currentTutoringSignals.completionSignal ||
-                /solved|finished|done|got it|answer is|i got|final answer|therefore/i.test(
-                  studentMessage
-                ) || /(?:so|therefore)\s+[a-z]\s*=/i.test(studentMessage),
-              fullAttemptSignal:
-                currentTutoringSignals.fullAttemptSignal ||
-                hasFullAttemptSignal(studentMessage),
-              answerCheckSignal:
-                currentTutoringSignals.answerCheckSignal ||
-                hasAnswerCheckIntent(studentMessage),
-              confidentAttemptSignal:
-                currentTutoringSignals.confidentAttemptSignal ||
-                /i got|i think|final answer|answer is|is this right|does this work/i.test(
-                  studentMessage
-                ),
-              requestedPracticeSignal:
-                currentTutoringSignals.requestedPracticeSignal ||
-                /practice|another|similar|harder|easier|review|next problem/i.test(
-                  studentMessage
-                ),
+              hintRequests: currentTutoringSignals.hintRequests + (mode === "hint" ? 1 : 0),
+              activeConfusionSignal: isTutorConfusion(studentMessage),
+              completionSignal: false,
+              fullAttemptSignal: mode === "check_work",
+              answerCheckSignal: mode === "check_work",
+              confidentAttemptSignal: false,
+              requestedPracticeSignal: mode === "generate_practice",
             },
             conversationHistory: [
               ...messages,
@@ -2605,8 +2381,10 @@ export default function DemoPage() {
             setMessages((current) => current.map((message) => message.id === id ? { ...message, content } : message));
           }
         };
+        let worksheetPin: string | undefined;
         await readTutorStream(response, {
           onMeta: (meta) => {
+            worksheetPin = meta.activeWorksheetProblem;
             if (meta.sessionId) setSessionId(meta.sessionId);
             syncInteractionUsage(meta);
           },
@@ -2618,7 +2396,9 @@ export default function DemoPage() {
             updateStreamedMessage(text);
             setStreamingMessageId(null);
             setIsSavingTutorResponse(isLoggedIn);
-            rememberLearningEvent(mode, studentMessage, undefined, text);
+            applyWorksheetPin(worksheetPin);
+            rememberLearningEvent(mode, studentMessage, undefined, text, { activeWorksheetProblem: worksheetPin });
+            if (mode === "hint") setHintRequests(count => count + 1);
             setLastTutorMode(mode);
           },
         });
@@ -2629,7 +2409,7 @@ export default function DemoPage() {
 
       const data = (await response.json()) as TutorHelpResponse;
 
-      if (response.status === 403) {
+      if (response.status === 403 || response.status === 429) {
         if (!isLoggedIn && typeof data.used === "number") {
           setInteractions(Math.min(data.used, data.limit ?? DEMO_LIMIT));
         }
@@ -2645,12 +2425,24 @@ export default function DemoPage() {
         data.message ||
         "I can help, but I need a little more detail first. What have you tried?";
 
+      if (data.safetyNotice) {
+        addMessage("assistant", tutorMessage);
+        return false;
+      }
+
       if (data.sessionId) {
         setSessionId(data.sessionId);
       }
 
+      applyWorksheetPin(data.activeWorksheetProblem);
       if (data.currentProblem) {
         setVerifiedProblemComplete(false);
+        if (data.targetedPractice) {
+          setAttempt("");
+          setAttemptCount(0);
+          setIncorrectAttempts(0);
+          setHintRequests(0);
+        }
         setCurrentProblem(data.currentProblem);
         setProblem(data.currentProblem);
         setActiveWorksheetContext(null);
@@ -2661,6 +2453,13 @@ export default function DemoPage() {
       }
       if (data.answerEvaluation) {
         setVerifiedProblemComplete(data.answerEvaluation.completedProblem);
+        if (data.independentCheckAvailable && data.answerEvaluation.completedProblem) {
+          setIndependentCheck({sessionId:data.sessionId??sessionId,source:effectiveCurrentProblem,status:"offer"});
+        }
+        if (data.answerEvaluation.verdict === "incorrect" && data.remediationOffer &&
+            data.remediationOffer.sourceProblem === effectiveCurrentProblem && !activeWorksheetContext) {
+          setRemediationOffer({ ...data.remediationOffer, sourceAttempt: studentMessage, sessionId: data.sessionId ?? sessionId });
+        }
       }
       const verdict = data.answerEvaluation?.verdict;
       if (verdict && verdict !== "ambiguous") {
@@ -2668,7 +2467,8 @@ export default function DemoPage() {
         if (verdict !== "correct") setIncorrectAttempts((count) => count + 1);
       }
       addMessage("assistant", tutorMessage);
-      rememberLearningEvent(mode, studentMessage, undefined, tutorMessage, data);
+      if (!data.targetedPractice && !data.guidedExample) rememberLearningEvent(mode, studentMessage, undefined, tutorMessage, data);
+      if (mode === "hint") setHintRequests(count => count + 1);
       setLastTutorMode(mode);
       syncInteractionUsage(data);
       if (isLoggedIn) {
@@ -2677,8 +2477,11 @@ export default function DemoPage() {
       setHintMenuOpen(false);
       return mode !== "generate_practice" || Boolean(data.currentProblem);
     } catch (error) {
-      if (error instanceof TutorStreamError && !error.answerComplete) {
-        setInterruptedRequest({ mode, studentMessage, options });
+      if (error instanceof TutorStreamError && error.safetyBlocked) {
+        // Moderated refusals must not offer a replay of the blocked request.
+        setInterruptedRequest(null);
+      } else if (error instanceof TutorStreamError && !error.answerComplete) {
+        setInterruptedRequest({ mode, studentMessage, options, requestId });
       }
       console.error(error);
       addMessage(
@@ -2699,9 +2502,17 @@ export default function DemoPage() {
     }
   }
 
+  function handleReexplain() {
+    if (tutorRequestLock.current || isTutorRequestPending || isThinking || !canUseDemo()) return;
+    if (!(currentProblem.trim() || problem.trim()) || isLoadingConversation || isExtracting || independentCheck?.status === "pending") return;
+    setHintMenuOpen(false);
+    // An explicit new request; leave the student's unsent draft alone.
+    addMessage("user", REEXPLAIN_PROMPT);
+    void requestTutorHelp("general", REEXPLAIN_PROMPT);
+  }
+
   function handleHint(level: HintLevel = "tiny") {
     if (tutorRequestLock.current || isTutorRequestPending || isThinking) return;
-    setHintRequests((currentCount) => currentCount + 1);
     setHintMenuOpen(false);
 
     if (!currentProblem.trim() && problem.trim()) {
@@ -2728,6 +2539,14 @@ export default function DemoPage() {
   function handleCheck() {
     if (tutorRequestLock.current || isTutorRequestPending || isThinking || !canUseDemo()) return;
     const trimmedAttempt = attempt.trim();
+
+    // Do not add these messages to client transcripts or learning memory.
+    const policyNotice = tutorRequestNotice(trimmedAttempt);
+    if (hasExplicitDistress(trimmedAttempt) || containsDirectIdentifier(trimmedAttempt) || policyNotice) {
+      addMessage("assistant", hasExplicitDistress(trimmedAttempt) ? DISTRESS_NOTICE : containsDirectIdentifier(trimmedAttempt) ? PRIVACY_NOTICE : policyNotice!);
+      setAttempt("");
+      return;
+    }
 
     if (!trimmedAttempt) {
       void requestTutorHelp(
@@ -2801,9 +2620,6 @@ export default function DemoPage() {
         : "",
       learningProfile.formulaConfusions[0]
         ? `formula support: ${learningProfile.formulaConfusions[0]}`
-        : "",
-      learningProfile.independenceLevel
-        ? `independence: ${learningProfile.independenceLevel}`
         : "",
     ]
       .filter(Boolean)
@@ -2950,6 +2766,12 @@ export default function DemoPage() {
   function handleSendMessage() {
     if (tutorRequestLock.current || isTutorRequestPending || isThinking) return;
     const trimmedAttempt = attempt.trim();
+    const policyNotice = tutorRequestNotice(trimmedAttempt);
+    if (hasExplicitDistress(trimmedAttempt) || containsDirectIdentifier(trimmedAttempt) || policyNotice) {
+      addMessage("assistant", hasExplicitDistress(trimmedAttempt) ? DISTRESS_NOTICE : containsDirectIdentifier(trimmedAttempt) ? PRIVACY_NOTICE : policyNotice!);
+      setAttempt("");
+      return;
+    }
 
     if (!trimmedAttempt) {
       addMessage(
@@ -2978,16 +2800,8 @@ export default function DemoPage() {
     }
 
     addMessage("user", trimmedAttempt);
-    const shouldCheckAnswer =
-      hasAnswerCheckIntent(trimmedAttempt) ||
-      ((Boolean(currentProblem.trim()) || Boolean(problem.trim())) &&
-        hasFullAttemptSignal(trimmedAttempt));
-
-
-    void requestTutorHelp(
-      shouldCheckAnswer ? "check_work" : "general",
-      trimmedAttempt
-    );
+    const mode = inferTutorTurnMode(trimmedAttempt, Boolean(currentProblem.trim() || problem.trim()));
+    void requestTutorHelp(mode, trimmedAttempt);
     setAttempt("");
   }
 
@@ -2999,6 +2813,66 @@ export default function DemoPage() {
     event.preventDefault();
     handleSendMessage();
   }
+
+  const onWorkspaceReady = useEffectEvent((userId: string, stillCurrent: () => boolean) => {
+    // Defer requests until the Auth SDK callback has released its lock.
+    queueMicrotask(() => {
+      if (!stillCurrent()) return;
+      void loadRemoteLearningProfile(userId, stillCurrent).catch(() => { /* Keep the default profile on read failure. */ });
+      void loadConversationHistory();
+      const resumeSessionId = getSessionIdFromUrl();
+      if (resumeSessionId) void loadConversation(resumeSessionId);
+    });
+  });
+
+  const onWorkspaceLost = useEffectEvent(() => startNewConversation());
+
+  useEffect(() => {
+    let active = true;
+    let receivedAuthEvent = false;
+    const authTimeout = window.setTimeout(() => {
+      if (active && !receivedAuthEvent) setAccessStatus("error");
+    }, 10000);
+    const applySession = (session: { user: { id: string; is_anonymous?: boolean }; access_token: string } | null) => {
+      if (!active) return;
+      window.clearTimeout(authTimeout);
+      setAccessStatus("ready");
+      const userId = accountWorkspaceUser(session) === expectedUserId ? expectedUserId : null;
+      const previousUser = transcriptAuthRef.current;
+      if (previousUser !== userId) {
+        readFence.invalidateAll();
+        setIsLoadingRecentChats(false);
+        setIsLoadingConversation(false);
+        setConversationHistory([]);
+        setHistoryMessage("");
+        setServerLimitReached(false);
+        setServerLimitMessage("");
+        setLearningProfile(createDefaultLearningProfile());
+      }
+      transcriptAuthRef.current = userId;
+      setIsLoggedIn(Boolean(userId));
+      if (userId) {
+        try { clearAnonymousTranscript(window.sessionStorage); } catch { /* Unavailable storage. */ }
+        if (previousUser !== userId) onWorkspaceReady(userId, () => active && transcriptAuthRef.current === userId);
+      } else {
+        // The parent gate unmounts this workspace on logout or account switch.
+        if (previousUser) onWorkspaceLost();
+        setInteractions(0);
+      }
+    };
+    const { data: { subscription } } = supabase.auth.onAuthStateChange((_event, session) => {
+      receivedAuthEvent = true;
+      applySession(session);
+    });
+    void supabase.auth.getSession().then(({ data, error }) => {
+      if (!active || receivedAuthEvent) return;
+      if (error) setAccessStatus("error");
+      else applySession(data.session);
+    }).catch(() => {
+      if (active && !receivedAuthEvent) setAccessStatus("error");
+    });
+    return () => { active = false; readFence.invalidateAll(); transcriptAuthRef.current = undefined; window.clearTimeout(authTimeout); subscription.unsubscribe(); };
+  }, [authRetry, expectedUserId, readFence]);
 
   return (
     <main className="min-h-screen bg-[#f7fafc] text-slate-900">
@@ -3114,10 +2988,10 @@ export default function DemoPage() {
                   </div>
                   <div className="rounded-2xl bg-white px-3 py-2 shadow-sm">
                     <span className="font-semibold text-slate-700">
-                      Independence
+                      Learning approach
                     </span>
                     <p className="mt-0.5 text-slate-500">
-                      {learningProfile.independenceLevel.replace("_", " ")}
+                      Guided practice
                     </p>
                   </div>
                 </div>
@@ -3202,6 +3076,7 @@ export default function DemoPage() {
                 <>
                   <button
                     onClick={startNewConversation}
+                    disabled={isTutorRequestPending || isThinking || isLoadingHistory || isExtracting}
                     className="w-full rounded-2xl bg-white px-3 py-2.5 text-left text-xs font-semibold text-cyan-800 shadow-sm transition hover:bg-cyan-50"
                   >
                     Start a new tutoring chat
@@ -3221,6 +3096,7 @@ export default function DemoPage() {
                         <button
                           key={conversation.id}
                           onClick={() => void loadConversation(conversation.id)}
+                          disabled={isTutorRequestPending || isThinking || isExtracting}
                           className={`w-full rounded-2xl px-3 py-2 text-left transition ${
                             conversation.id === sessionId
                               ? "bg-cyan-50 text-cyan-900 ring-1 ring-cyan-100"
@@ -3462,13 +3338,60 @@ export default function DemoPage() {
                     </div>
                   )}
 
+                  {independentCheck && independentCheck.sessionId===sessionId && independentCheck.source===currentProblem.trim() && !activeWorksheetContext && !uploadedFile && (
+                    <section className="rounded-2xl border border-cyan-200 bg-white p-4 text-sm text-slate-700" aria-label="Independent practice check">
+                      <p className="font-semibold text-slate-900">Independent practice check</p>
+                      {independentCheck.status==="offer" && <>
+                        <p className="mt-1">Try two fresh equations without hints to check your understanding. This is optional.</p>
+                        <button type="button" disabled={isTutorRequestPending||isThinking||isLoadingHistory} onClick={()=>void requestIndependentCheck("start")} className="mt-3 rounded-full bg-cyan-700 px-4 py-2 font-semibold text-white disabled:opacity-50">Start independent check</button>
+                      </>}
+                      {independentCheck.status==="pending" && <>
+                        {independentCheck.difficulty==="challenge" && <p className="mt-1 text-cyan-800 font-medium">Challenge check: you have consistent recent results for this skill.</p>}
+                        <p className="mt-1">Enter both final equations without tutor help. You have one scored submission.</p>
+                        {independentCheck.questions?.map((question,index)=><label key={index} className="mt-3 block">
+                          <span className="block font-medium">{question}</span>
+                          <input value={checkAnswers[index]} maxLength={200} disabled={isTutorRequestPending} onChange={event=>setCheckAnswers(current=>current.map((answer,i)=>i===index?event.target.value:answer))}
+                            className="mt-1 w-full rounded-xl border border-slate-200 p-2" placeholder="Enter your equation answer" />
+                        </label>)}
+                        <button type="button" disabled={isTutorRequestPending||checkAnswers.some(answer=>!answer.trim())} onClick={()=>void requestIndependentCheck("submit")} className="mt-3 rounded-full bg-cyan-700 px-4 py-2 font-semibold text-white disabled:opacity-50">Submit both answers</button>
+                      </>}
+                      {(independentCheck.status==="passed"||independentCheck.status==="review") && <p role="status" className="mt-2">{independentCheck.score}/2 correct. {independentCheck.status==="passed"?"You demonstrated understanding on this check. Keep practicing to build lasting mastery.":"Keep practicing this skill; one check does not define your ability."}</p>}
+                      {independentCheck.status==="expired" && <p role="status" className="mt-2">This check expired. You can keep practicing.</p>}
+                      {checkNotice && <p role="alert" className="mt-2 text-amber-800">{checkNotice}</p>}
+                      <button type="button" disabled={isTutorRequestPending} onClick={()=>{setIndependentCheck(null);setCheckAnswers(["",""]);setCheckNotice("");}} className="ml-2 rounded-full px-3 py-2 text-slate-600 disabled:opacity-50">Return to tutoring</button>
+                    </section>
+                  )}
+
+                  {remediationOffer && remediationOffer.sessionId === sessionId &&
+                    remediationOffer.sourceProblem === currentProblem.trim() &&
+                    !activeWorksheetContext && !uploadedFile && !isLoadingHistory && !isTutorRequestPending &&
+                    !isThinking && !usageLimitReached && accessReady && !attempt.trim() && (
+                    <div className="rounded-2xl border border-cyan-100 bg-cyan-50/60 p-4 text-sm text-slate-700">
+                      <p className="font-semibold text-slate-900">Optional practice: {remediationOffer.focus}</p>
+                      <p className="mt-1">Try a new problem focused on this step, or keep working on the current one.</p>
+                      <div className="mt-3 flex flex-wrap gap-2">
+                        <button type="button" className="rounded-full bg-cyan-700 px-4 py-2 font-semibold text-white hover:bg-cyan-800"
+                          onClick={() => {
+                            if (tutorRequestLock.current || !canUseDemo()) return;
+                            const sourceAttempt = remediationOffer.sourceAttempt;
+                            addMessage("user", "Try targeted practice.");
+                            void requestTutorHelp("generate_practice", "Try targeted practice.", { remediationAttempt: sourceAttempt });
+                          }}>
+                          Try targeted practice
+                        </button>
+                        <button type="button" className="rounded-full px-4 py-2 font-semibold text-slate-600 hover:bg-white"
+                          onClick={() => setRemediationOffer(null)}>Keep working here</button>
+                      </div>
+                    </div>
+                  )}
+
                   {isSavingTutorResponse && (
                     <p role="status" className="px-4 text-sm text-slate-500">Saving your progress...</p>
                   )}
                   {interruptedRequest && !isTutorRequestPending && !usageLimitReached && (
                     <div className="px-4 text-sm text-slate-600">
                       <button type="button" className="font-semibold text-cyan-700"
-                        onClick={() => void requestTutorHelp(interruptedRequest.mode, interruptedRequest.studentMessage, interruptedRequest.options)}>
+                        onClick={() => void requestTutorHelp(interruptedRequest.mode, interruptedRequest.studentMessage, interruptedRequest.options, interruptedRequest.requestId)}>
                         Send again
                       </button>
                       {!isLoggedIn && <p>This starts a new response and uses another demo turn.</p>}
@@ -3491,21 +3414,16 @@ export default function DemoPage() {
                   {usageLimitReached && (
                     <div className="mx-auto max-w-xl rounded-[1.75rem] bg-white p-6 text-center text-slate-900 shadow-sm ring-1 ring-slate-200">
                       <p className="text-lg font-semibold text-slate-950">
-                        {serverLimitReached
-                          ? "Your free tutoring limit is reached for now."
-                          : `You’ve used all ${DEMO_LIMIT} free demo interactions.`}
+                        Your tutoring access is currently limited.
                       </p>
                       <p className="mt-2 text-sm leading-6 text-slate-500">
-                        {serverLimitReached
-                          ? serverLimitMessage ||
-                            "Come back later or create an account to keep your tutoring memory."
-                          : "Create a free account to continue. Each tutor reply, including a generated practice question, uses one demo interaction."}
+                        {serverLimitMessage || "Come back later or try sample practice."}
                       </p>
                       <Link
-                        href="/login"
+                        href="/try"
                         className="mt-4 inline-block rounded-full bg-cyan-500 px-5 py-2.5 text-sm font-semibold text-white hover:bg-cyan-400"
                       >
-                        {serverLimitReached ? "View Account" : "Create Free Account"}
+                        Try free practice
                       </Link>
                     </div>
                   )}
@@ -3534,8 +3452,10 @@ export default function DemoPage() {
                 )}
                 <textarea
                   className="stepwise-input-caret max-h-28 min-h-10 w-full resize-none px-3 py-1.5 text-sm leading-6 text-slate-800 outline-none"
+                  aria-label="Your problem, question, or attempted solution"
                   placeholder="Type a problem, question, or where you got stuck..."
                   value={attempt}
+                  disabled={isLoadingConversation}
                   onChange={(event) => setAttempt(event.target.value)}
                   onKeyDown={handleComposerKeyDown}
                 />
@@ -3545,7 +3465,15 @@ export default function DemoPage() {
                     <p className="mb-2 text-xs font-semibold uppercase text-slate-400">
                       Guided hints
                     </p>
+                    <p className="mb-2 text-xs text-slate-600">Choose how much or what kind of support you want. Each request uses a tutoring turn. Hints don’t count as independent mastery.</p>
                     <div className="flex flex-wrap gap-1.5">
+                      {(currentProblem.trim() || problem.trim()) && (
+                        <button type="button" onClick={handleReexplain}
+                          disabled={!accessReady || isThinking || isTutorRequestPending || usageLimitReached || isExtracting || independentCheck?.status === "pending"}
+                          className="rounded-full bg-cyan-100 px-3 py-2 text-xs font-semibold text-cyan-900 hover:bg-cyan-200 disabled:opacity-50">
+                          Explain a different way
+                        </button>
+                      )}
                       {hintOptions.map((hint) => (
                         <button
                           key={hint.level}
@@ -3560,6 +3488,7 @@ export default function DemoPage() {
                   </div>
                 )}
 
+                {uploadSelectionError && <p role="alert" className="px-2 py-2 text-sm text-amber-800">{uploadSelectionError}</p>}
                 {accessStatus === "error" && (
                   <p role="alert" className="px-2 text-sm text-amber-800">
                     Couldn’t check your account. Your draft is safe. {" "}
@@ -3576,7 +3505,7 @@ export default function DemoPage() {
                       <input
                         className="sr-only"
                         type="file"
-                        accept="image/*,.pdf"
+                        accept={HOMEWORK_IMAGE_ACCEPT}
                         disabled={attachDisabled}
                         onChange={handleFileInput}
                       />
@@ -3585,6 +3514,8 @@ export default function DemoPage() {
                       </span>
                       Attach
                     </label>
+
+                    <p className="text-xs text-slate-500">Crop out names, school IDs, faces and contact details before uploading. Keep personal information out of messages.</p>
 
                     {uploadedFile && (
                       <span className="max-w-[180px] truncate rounded-full bg-cyan-50 px-3 py-1.5 text-xs font-medium text-cyan-800 sm:max-w-xs">
@@ -3607,6 +3538,7 @@ export default function DemoPage() {
 
                   <div className="flex flex-wrap gap-1.5">
                     <button
+                      aria-expanded={hintMenuOpen}
                       onClick={() => setHintMenuOpen((isOpen) => !isOpen)}
                       disabled={!accessReady || isThinking || isTutorRequestPending || usageLimitReached}
                       className="rounded-full bg-cyan-50 px-3.5 py-1.5 text-sm font-semibold text-cyan-800 transition hover:-translate-y-0.5 hover:bg-cyan-100 disabled:cursor-not-allowed disabled:text-slate-400"
@@ -3644,12 +3576,10 @@ export default function DemoPage() {
               {usageLimitReached && (
                 <div className="mt-3 text-center">
                   <Link
-                    href="/login"
+                    href="/dashboard"
                     className="text-sm font-semibold text-cyan-700 hover:text-cyan-800"
                   >
-                    {serverLimitReached
-                      ? "View account options"
-                      : "Create a free account to continue"}
+                    View account options
                   </Link>
                 </div>
               )}
@@ -3730,8 +3660,7 @@ export default function DemoPage() {
                     </div>
                   ) : (
                     <div className="rounded-[1.25rem] bg-white p-5 text-sm text-slate-500 ring-1 ring-slate-200">
-                      PDF uploaded. For this MVP, upload a screenshot of the
-                      specific page or paste the problem text.
+                      Image preview unavailable. Choose a supported image or paste the problem text.
                     </div>
                   )}
                 </div>

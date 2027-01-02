@@ -1,0 +1,44 @@
+-- Rollback-only synthetic account/session rows. No real JWT signing or provider calls.
+begin;
+do $$
+declare u uuid:=gen_random_uuid(); v uuid:=gen_random_uuid(); us uuid:=gen_random_uuid(); vs uuid:=gen_random_uuid(); a uuid:=gen_random_uuid(); b uuid:=gen_random_uuid();
+begin
+ if has_function_privilege('anon','public.stepwise_session_active()','EXECUTE') or has_function_privilege('service_role','public.stepwise_session_active()','EXECUTE') or not has_function_privilege('authenticated','public.stepwise_session_active()','EXECUTE') then raise exception 'live session RPC privileges';end if;
+ if has_table_privilege('authenticated','auth.sessions','SELECT') then raise exception 'auth session table exposed';end if;
+ insert into auth.users(id,email) values(u,'session-a@example.invalid'),(v,'session-b@example.invalid');
+ insert into auth.sessions(id,user_id) values(us,u),(vs,v);
+ insert into public.assignments(id,user_id,title) values(a,u,'synthetic A'),(b,v,'synthetic B');
+ perform set_config('request.jwt.claim.sub',u::text,true);
+ perform set_config('request.jwt.claims',jsonb_build_object('sub',u,'session_id',us,'role','authenticated')::text,true);
+ execute 'set local role authenticated';
+ if public.stepwise_session_active() is distinct from true then raise exception 'active session denied';end if;
+ if not exists(select from public.assignments where id=a) or exists(select from public.assignments where id=b) then raise exception 'active positive/negative ownership failure';end if;
+ perform set_config('request.jwt.claims',jsonb_build_object('sub',u,'session_id',vs,'role','authenticated')::text,true);
+ if public.stepwise_session_active() is distinct from false or exists(select from public.assignments where id=a) then raise exception 'foreign session accepted';end if;
+ perform set_config('request.jwt.claims',jsonb_build_object('sub',u,'role','authenticated')::text,true);
+ if public.stepwise_session_active() is distinct from false or exists(select from public.assignments where id=a) then raise exception 'missing session accepted';end if;
+ perform set_config('request.jwt.claims',jsonb_build_object('sub',u,'session_id','not-a-uuid','role','authenticated')::text,true);
+ if public.stepwise_session_active() is distinct from false then raise exception 'malformed session accepted';end if;
+ perform set_config('request.jwt.claims',jsonb_build_object('sub',u,'session_id',gen_random_uuid(),'role','authenticated')::text,true);
+ if public.stepwise_session_active() is distinct from false or exists(select from public.assignments where id=a) then raise exception 'missing/revoked session accepted';end if;
+ execute 'reset role';
+ update auth.sessions set not_after=statement_timestamp()-interval '1 minute' where id=us;
+ perform set_config('request.jwt.claims',jsonb_build_object('sub',u,'session_id',us,'role','authenticated')::text,true);
+ execute 'set local role authenticated';
+ if public.stepwise_session_active() is distinct from false or exists(select from public.assignments where id=a) then raise exception 'expired session accepted';end if;
+ execute 'reset role';
+ update auth.sessions set not_after=null where id=us;
+ update auth.users set banned_until=statement_timestamp()+interval '1 hour' where id=u;
+ execute 'set local role authenticated';
+ if public.stepwise_session_active() is distinct from false or exists(select from public.assignments where id=a) then raise exception 'banned account accepted';end if;
+ execute 'reset role';
+ update auth.users set banned_until=null,is_anonymous=true where id=u;
+ execute 'set local role authenticated';
+ if public.stepwise_session_active() is distinct from false or exists(select from public.assignments where id=a) then raise exception 'anonymous auth accepted';end if;
+ execute 'reset role';
+ update auth.users set is_anonymous=false,deleted_at=statement_timestamp() where id=u;
+ execute 'set local role authenticated';
+ if public.stepwise_session_active() is distinct from false or exists(select from public.assignments where id=a) then raise exception 'soft-deleted account accepted';end if;
+ execute 'reset role';
+end $$;
+rollback;

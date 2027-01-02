@@ -128,7 +128,6 @@ export async function retrieveLearningMemory({
   accessToken,
   currentProblem,
   studentMessage,
-  clientProfile,
 }: {
   userId: string;
   accessToken: string | null;
@@ -143,7 +142,7 @@ export async function retrieveLearningMemory({
   );
 
   const [
-    { data: profileRow },
+    { data: profileRow, error: profileReadError },
     { data: recentSummaries },
     { data: recentSignals },
     { data: recentMemories },
@@ -178,34 +177,33 @@ export async function retrieveLearningMemory({
         .limit(20),
     ]);
 
+  if (profileReadError) throw new Error("Unable to load account learning profile.");
+  // Account memory must originate from the database, never a client snapshot.
   const storedProfile = (profileRow?.profile ?? {}) as Partial<LearningProfile>;
   const mergedProfile: Partial<LearningProfile> = {
     ...defaultProfile,
-    ...clientProfile,
     ...storedProfile,
     preferredTutoringStyle:
       profileRow?.preferred_tutoring_style ||
       storedProfile.preferredTutoringStyle ||
-      clientProfile.preferredTutoringStyle,
+      defaultProfile.preferredTutoringStyle,
     pacingPreference:
       profileRow?.pacing_preference ||
       storedProfile.pacingPreference ||
-      clientProfile.pacingPreference,
+      defaultProfile.pacingPreference,
     independenceLevel:
       profileRow?.independence_level ||
       storedProfile.independenceLevel ||
-      clientProfile.independenceLevel,
+      defaultProfile.independenceLevel,
     currentSubject:
       currentTopic.topic ||
       storedProfile.currentSubject ||
-      clientProfile.currentSubject ||
       defaultProfile.currentSubject,
     recentConcepts: uniqueLimited(
       [
         currentTopic.subtopic,
         ...((profileRow?.recently_practiced_topics as string[] | null) ?? []),
         ...(storedProfile.recentConcepts ?? []),
-        ...(clientProfile.recentConcepts ?? []),
       ],
       8
     ),
@@ -225,6 +223,7 @@ export async function retrieveLearningMemory({
     )
     .slice(0, 3);
   const relevantSignals = (recentSignals ?? [])
+    .filter(signal => !signal.signal_type.startsWith("independent_linear_") && signal.signal_type!=="strong_reasoning")
     .filter((signal) =>
       isRelevantMemory(
         keywords,
@@ -277,18 +276,18 @@ export async function retrieveLearningMemory({
         currentTopic.subtopic ? ` / ${currentTopic.subtopic}` : ""
       }.`,
       hasEarnedPersonalization
-        ? `Persistent profile: style=${mergedProfile.preferredTutoringStyle}; pacing=${mergedProfile.pacingPreference}; independence=${mergedProfile.independenceLevel}; hint detail=${profileRow?.hint_detail_preference ?? "balanced"}.`
+        ? `Persistent profile: style=${mergedProfile.preferredTutoringStyle}; pacing=${mergedProfile.pacingPreference}; support preference (historical, not verified independence)=${mergedProfile.independenceLevel}; hint detail=${profileRow?.hint_detail_preference ?? "balanced"}.`
         : "Persistent profile: not enough history yet. Do not imply personalization beyond the current session.",
       hasEarnedPersonalization && confidenceByTopic
         ? `Confidence by topic: ${confidenceByTopic}`
         : "",
       relevantMemories.length
-        ? `Relevant actionable memories:\n${relevantMemories
+        ? `Relevant actionable memories (historical observations, not verified mastery or independence):\n${relevantMemories
             .map((memory) => formatMemoryForPrompt(memory))
             .join("\n")}`
         : "",
       relevantSummaries.length
-        ? `Relevant past tutoring summaries:\n${relevantSummaries
+        ? `Relevant past tutoring summaries (historical observations, not verified mastery or independence):\n${relevantSummaries
             .map((summary) => {
               const structuredSummary = summary.structured_summary
                 ? JSON.stringify(summary.structured_summary)
@@ -417,7 +416,7 @@ function buildSoftAdaptationGuidance({
     guidance.push("Use smaller scaffolded steps before asking for independent work.");
   }
 
-  if (independenceLevel === "mostly_independent" || averageConfidence >= 0.75) {
+  if (averageConfidence >= 0.75) {
     guidance.push("Invite a little more independence; avoid over-explaining.");
   }
 
@@ -465,7 +464,7 @@ export async function recordLearningMemoryEvent(input: LearningMemoryInput) {
     lastUpdated: now,
   };
 
-  await supabase.from("learning_profiles").upsert(
+  const { error: profileError } = await supabase.from("learning_profiles").upsert(
     {
       user_id: input.userId,
       profile: updatedProfile,
@@ -485,6 +484,7 @@ export async function recordLearningMemoryEvent(input: LearningMemoryInput) {
     },
     { onConflict: "user_id" }
   );
+  if (profileError) throw new Error("Unable to persist account learning profile.");
 
   await updateOwnedSession(supabase, "learning_sessions", sessionId, input.userId,
     {
@@ -547,7 +547,7 @@ export async function recordLearningMemoryEvent(input: LearningMemoryInput) {
       topics: [topic],
       skills,
       misconceptions: input.mistakePatterns ?? [],
-      strengths: input.profile.strongSkills?.slice(0, 4) ?? [],
+      strengths: [],
       confidence_signal: input.profile.confidenceLevel ?? defaultProfile.confidenceLevel,
     });
   }
@@ -569,15 +569,8 @@ function buildSafeMemorySummary(
     ],
     6
   );
-  const masteredConcepts = completed
-    ? uniqueLimited(
-        [
-          ...skills.slice(0, 3),
-          ...(input.profile.strongSkills ?? []),
-        ],
-        5
-      )
-    : [];
+  // Ordinary completion is not independent mastery evidence.
+  const masteredConcepts: string[] = [];
   const hintDependency = input.profile.hintUsageFrequency ?? "low";
   const confidenceEstimate = confidenceScore(input.profile);
   const subtopic = skills[0] || input.profile.problemHistory?.[0]?.subtopic || topic;
@@ -705,21 +698,6 @@ function buildLearningSignals(
     });
   }
 
-  if (
-    input.profile.reasoningQuality === "strong" ||
-    (completed && input.profile.hintUsageFrequency === "low")
-  ) {
-    signals.push({
-      user_id: input.userId,
-      session_id: sessionId,
-      signal_type: "strong_reasoning",
-      topic,
-      skill: skills[0] ?? null,
-      confidence,
-      metadata: baseMetadata,
-    });
-  }
-
   return signals;
 }
 
@@ -774,20 +752,7 @@ function buildLearningMemoryRows(
     });
   }
 
-  if (
-    input.profile.independenceLevel === "mostly_independent" &&
-    !rows.some((row) => row.tutoring_summary.includes("independent"))
-  ) {
-    rows.push({
-      ...baseRow,
-      skill: firstSkill,
-      misconception: null,
-      mistake_pattern: null,
-      tutoring_summary: firstSkill
-        ? `Solved ${firstSkill} with growing independence.`
-        : "Worked with growing independence.",
-    });
-  }
+
 
   return rows;
 }

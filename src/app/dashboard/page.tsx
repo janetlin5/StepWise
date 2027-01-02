@@ -1,15 +1,18 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
+import AppliedCheck from "@/components/AppliedCheck";
+import DueReview from "@/components/DueReview";
 import AccountMenu from "@/components/AccountMenu";
 import BrandLogo from "@/components/BrandLogo";
 import HelpFeedbackButton from "@/components/HelpFeedbackButton";
+import { accountWorkspaceUser } from "@/lib/accountWorkspace";
 import { supabase } from "@/lib/supabaseClient";
 import {
   createDefaultLearningProfile,
-  loadLearningProfile,
 } from "@/lib/learningProfile";
+import type { MasteryProgress } from "@/lib/masteryEvidence";
 import type { LearningProfile } from "@/lib/learningProfile";
 
 type ActiveLearningSession = {
@@ -40,48 +43,82 @@ export default function DashboardPage() {
   const [activeSession, setActiveSession] =
     useState<ActiveLearningSession | null>(null);
   const [sessionLoaded, setSessionLoaded] = useState(false);
+  const [sessionLoadError,setSessionLoadError]=useState(false);
+  const [reload,setReload]=useState(0);
+
+  const [masteryProgress,setMasteryProgress]=useState<MasteryProgress|null>(null);
+  const [masteryLoaded,setMasteryLoaded]=useState(false);
+  const [reviewOwner,setReviewOwner]=useState<string|null>(null);
+  const activeOwner=useRef<string|null>(null);
 
   useEffect(() => {
-    setLearningProfile(loadLearningProfile());
-
-    supabase.auth.getSession().then(async ({ data: sessionData }) => {
-      const userId = sessionData.session?.user.id;
-
-      if (!userId) {
-        setSessionLoaded(true);
-        return;
-      }
-
-      const [{ data: profileRow }, { data: activeSessionRow }] = await Promise.all([
-        supabase
-          .from("learning_profiles")
-          .select("profile")
-          .eq("user_id", userId)
-          .maybeSingle(),
-        supabase
-          .from("learning_sessions")
-          .select(
-            "id, topic, subtopic, status, current_problem, pinned_problem, summary, started_at, last_message_at, updated_at"
-          )
-          .eq("user_id", userId)
-          .eq("status", "active")
-          .order("last_message_at", { ascending: false, nullsFirst: false })
-          .order("updated_at", { ascending: false })
-          .limit(1)
-          .maybeSingle(),
-      ]);
-
-      if (profileRow?.profile) {
-        setLearningProfile({
-          ...createDefaultLearningProfile(),
-          ...(profileRow.profile as Partial<LearningProfile>),
-        });
-      }
-
-      setActiveSession((activeSessionRow as ActiveLearningSession | null) ?? null);
-      setSessionLoaded(true);
+    let active=true, generation=0, received=false;
+    let readTimeout: ReturnType<typeof setTimeout>|undefined;
+    const authTimeout=setTimeout(()=>{if(active&&!received){setSessionLoadError(true);setSessionLoaded(true);}},10000);
+    let timer: ReturnType<typeof setTimeout>|undefined;
+    let controller: AbortController|undefined;
+    // Defer network work outside the auth callback; discard stale account results.
+    const load=(session: {user:{id:string;is_anonymous?:boolean};access_token:string}|null)=>{
+      const current=++generation;
+      const owner=accountWorkspaceUser(session);
+      activeOwner.current=owner;setReviewOwner(owner);
+      controller?.abort();controller=new AbortController();
+      if(timer)clearTimeout(timer);if(readTimeout)clearTimeout(readTimeout);
+      setLearningProfile(createDefaultLearningProfile());
+      setActiveSession(null);setSessionLoaded(false);setSessionLoadError(false);
+      setMasteryProgress(null);setMasteryLoaded(false);
+      if(!session||!owner){setSessionLoaded(true);setMasteryLoaded(true);return;}
+      const userId=owner, controllerForRequest=controller, signal=controller.signal;
+      readTimeout=setTimeout(()=>{if(active&&current===generation){generation++;controllerForRequest.abort();setSessionLoadError(true);setSessionLoaded(true);setMasteryLoaded(true);}},10000);
+      timer=setTimeout(async()=>{
+        try {
+          // Progress latency must not block the ordinary dashboard.
+          const timeout=setTimeout(()=>controllerForRequest.abort(),8000);
+          void fetch("/api/mastery-check",{headers:{Authorization:`Bearer ${session.access_token}`},cache:"no-store",signal})
+            .then(async response=>response.ok?await response.json():null)
+            .then(progressResponse=>{if(active&&current===generation&&progressResponse&&Array.isArray(progressResponse.families))setMasteryProgress(progressResponse);})
+            .catch(()=>null)
+            .finally(()=>{clearTimeout(timeout);if(active&&current===generation)setMasteryLoaded(true);});
+          const [profileResult,sessionResult]=await Promise.all([
+            supabase.from("learning_profiles").select("profile").eq("user_id",userId).abortSignal(signal).maybeSingle(),
+            supabase.from("learning_sessions").select("id, topic, subtopic, status, current_problem, pinned_problem, summary, started_at, last_message_at, updated_at")
+              .eq("user_id",userId).eq("status","active").order("last_message_at",{ascending:false,nullsFirst:false})
+              .order("updated_at",{ascending:false}).limit(1).abortSignal(signal).maybeSingle(),
+          ]);
+          if(!active||current!==generation)return;
+          if(profileResult.error||sessionResult.error)throw new Error("Dashboard data unavailable");
+          if(profileResult.data?.profile)setLearningProfile({...createDefaultLearningProfile(),...(profileResult.data.profile as Partial<LearningProfile>)});
+          setActiveSession((sessionResult.data as ActiveLearningSession|null)??null);
+        }catch{if(active&&current===generation)setSessionLoadError(true);}
+        finally{if(active&&current===generation){clearTimeout(readTimeout);setSessionLoaded(true);}}
+      },0);
+    };
+    const {data:{subscription}}=supabase.auth.onAuthStateChange((event,session)=>{
+      if(!active)return;
+      if(event==="INITIAL_SESSION"||event==="SIGNED_IN"||event==="SIGNED_OUT"||event==="USER_UPDATED"){received=true;clearTimeout(authTimeout);load(session);}
     });
-  }, []);
+    void supabase.auth.getSession().then(({data,error})=>{
+      if(!active||received)return;
+      received=true;clearTimeout(authTimeout);
+      if(error){setSessionLoadError(true);setSessionLoaded(true);}else load(data.session);
+    }).catch(()=>{if(active&&!received){received=true;clearTimeout(authTimeout);setSessionLoadError(true);setSessionLoaded(true);}});
+    return ()=>{active=false;activeOwner.current=null;generation++;subscription.unsubscribe();controller?.abort();clearTimeout(authTimeout);if(readTimeout)clearTimeout(readTimeout);if(timer)clearTimeout(timer);};
+  }, [reload]);
+
+  if(!sessionLoaded||sessionLoadError||!reviewOwner) return (
+    <main className="min-h-screen bg-[#f8fafc] px-5 py-12 text-slate-950">
+      <section className="mx-auto max-w-lg rounded-3xl bg-white p-6 shadow-sm ring-1 ring-slate-200">
+        <Link href="/" aria-label="StepWise home"><BrandLogo className="text-xl" /></Link>
+        <h1 className="mt-6 text-2xl font-bold">Your learning dashboard</h1>
+        <p role="status" className="mt-3 leading-7 text-slate-600">{!sessionLoaded?"Checking your account and saved work…":sessionLoadError?"We couldn’t load your saved work. This doesn’t mean your progress is gone.":"Sign in to see your saved learning. You can try prepared practice without an account."}</p>
+        <div className="mt-5 flex flex-wrap gap-3">
+          {sessionLoadError&&<button type="button" onClick={()=>{setSessionLoaded(false);setSessionLoadError(false);setReload(n=>n+1);}} className="rounded-full bg-cyan-700 px-5 py-3 text-sm font-semibold text-white">Retry loading</button>}
+          <Link href="/try" prefetch={false} className="rounded-full border border-slate-200 px-5 py-3 text-sm font-semibold">Try sample practice</Link>
+          {sessionLoaded&&!reviewOwner&&!sessionLoadError&&<Link href="/login" className="rounded-full bg-cyan-700 px-5 py-3 text-sm font-semibold text-white">Sign in</Link>}
+        </div>
+      </section>
+    </main>
+  );
 
   const recentProblem = learningProfile.problemHistory[0];
   const usageCount =
@@ -103,6 +140,7 @@ export default function DashboardPage() {
     learningProfile.recentConcepts[0] ||
     learningProfile.currentSubject;
   const hasActiveSession = Boolean(activeSession);
+  const hasDueReview = Boolean(reviewOwner && masteryProgress?.families.some(item => item.reviewDue));
   const hasLearningMemory = personalizationPhase !== "new";
   const headline = !sessionLoaded
     ? "Welcome back."
@@ -129,8 +167,7 @@ export default function DashboardPage() {
     personalizationPhase
   );
   const reviewPlan = buildReviewPlan(learningProfile, personalizationPhase);
-  const strengths = buildStrengths(learningProfile, personalizationPhase);
-  const visibleStrengths = strengths.slice(0, 2);
+  const visibleTopics = Array.from(new Set(learningProfile.recentConcepts.filter(Boolean))).slice(0,2);
   const recentLearningItems = learningProfile.problemHistory.slice(0, 2);
   const lastActiveLabel = activeSession
     ? formatRelativeTime(activeSession.last_message_at || activeSession.updated_at)
@@ -170,6 +207,11 @@ export default function DashboardPage() {
                 >
                   {primaryCtaLabel}
                 </Link>
+                {hasDueReview && (
+                  <Link href="#verified-practice" className="rounded-full border border-cyan-200 px-6 py-3 text-center text-sm font-semibold text-cyan-800 hover:bg-cyan-50">
+                    Review a skill that’s due
+                  </Link>
+                )}
                 {hasActiveSession && (
                   <Link
                     href="/demo"
@@ -232,7 +274,7 @@ export default function DashboardPage() {
                       Add a worksheet
                     </p>
                     <p className="mt-0.5 text-xs text-cyan-700">
-                      Screenshot, photo, or PDF
+                      PNG, JPEG, WebP or GIF image
                     </p>
                   </div>
                 </div>
@@ -303,15 +345,11 @@ export default function DashboardPage() {
 
           <section className="rounded-[2rem] bg-white/60 p-5 sm:p-6">
             <h2 className="text-base font-bold text-slate-950">
-              {personalizationPhase === "established"
-                ? "Progress notes"
-                : personalizationPhase === "early"
-                  ? "Recent topics"
-                  : "Your tutor will learn with you"}
+              Recent practice topics
             </h2>
             {personalizationPhase !== "new" && (
               <div className="mt-4 flex flex-wrap gap-2">
-                {visibleStrengths.map((strength) => (
+                {visibleTopics.map((strength) => (
                   <span
                     key={strength}
                     className="rounded-full bg-cyan-50 px-3 py-1.5 text-xs font-semibold text-cyan-800"
@@ -322,15 +360,35 @@ export default function DashboardPage() {
               </div>
             )}
             <p className="mt-4 text-sm leading-6 text-slate-500">
-              {personalizationPhase === "new"
-                ? "As you practice, StepWise will begin noticing what support helps."
-                : personalizationPhase === "early"
-                  ? "Keep going. Patterns will become clearer after a few sessions."
-                  : learningProfile.lastReflection ||
-                    "As you work, StepWise will surface small progress notes here."}
+              Topics reflect guided practice, not verified mastery.
             </p>
           </section>
         </div>
+
+        <section id="verified-practice" className="mt-5 scroll-mt-4 rounded-[2rem] bg-white p-5 shadow-sm shadow-slate-200/60 sm:p-6" aria-label="Verified practice progress">
+          <h2 className="text-xl font-bold text-slate-950">Verified practice progress</h2>
+          <p className="mt-2 text-sm text-slate-600">Checks on fresh equations count separately from guided tutoring. Three successful checks from separate tutoring sessions at least 24 hours apart unlock a harder check within that skill.</p>
+          {!masteryLoaded ? <p role="status" className="mt-3 text-sm text-slate-500">Loading verified progress…</p> : !masteryProgress ? <p className="mt-3 text-sm text-slate-500">Verified progress is not available right now.</p> : <>
+            <div className="mt-4 grid gap-3 sm:grid-cols-3">
+              {masteryProgress.families.map(item=><article key={item.family} className="rounded-2xl border border-slate-200 p-4">
+                <h3 className="font-semibold text-slate-900">{item.label}</h3>
+                <p className="mt-2 text-sm font-medium text-cyan-800">{{
+                  not_yet_checked:"Not checked yet",building:"Building evidence",review_needed:"Review recommended",consistent:"Consistent recent checks",review_due:"Refresh due"
+                }[item.status]}</p>
+                <p className="mt-1 text-sm text-slate-600">{Math.min(item.spacedPasses,3)} of 3 spaced passes{item.nextDifficulty==="challenge"?" · Challenge available":""}</p>
+                {item.reviewKind&&<p className="mt-2 text-xs text-slate-600">{item.reviewDue?"Review available":`Next review in ${item.daysUntilReview} day(s)`}</p>}
+                {item.gapEvidence==="repeated_difficulty"&&<p className="mt-2 text-sm text-slate-700">Recent checks at least 24 hours apart suggest revisiting this skill.</p>}
+                {item.gapEvidence==="recovery_observed"&&<p className="mt-2 text-sm text-cyan-800">A later check showed recovery. Keep practicing to retain it.</p>}
+                {item.reviewFocus&&<p className="mt-1 text-xs text-slate-600">Practice focus: {item.reviewFocus}</p>}
+                {item.lastReview&&<p className="mt-1 text-xs text-slate-500">Last review: {item.lastReview==="practice_needed"?"More practice recommended":"Both answers correct"}</p>}
+              </article>)}
+            </div>
+            {reviewOwner&&<DueReview key={reviewOwner} owner={reviewOwner} families={masteryProgress.families} recommendation={masteryProgress.recommendation??null} onProgress={progress=>{if(activeOwner.current===reviewOwner)setMasteryProgress(progress);}}/>}
+            {reviewOwner&&masteryProgress.transfer&&<AppliedCheck key={`applied-${reviewOwner}`} owner={reviewOwner} summary={masteryProgress.transfer} variant={masteryProgress.recommendation?.variant??0} onProgress={progress=>{if(activeOwner.current===reviewOwner)setMasteryProgress(progress);}}/>}
+            {masteryProgress.legacyChecks>0&&<p className="mt-3 text-xs text-slate-500">{masteryProgress.legacyChecks} earlier check(s) are preserved but do not establish a skill-specific result.</p>}
+            <p className="mt-3 text-xs text-slate-500">Evidence uses the last 30 days. Reviews refresh evidence without replacing the three separate tutoring checks. Correct answers do not prove that you worked without help.</p>
+          </>}
+        </section>
 
         <div
           className={`mt-5 grid gap-5 ${
@@ -448,10 +506,6 @@ function buildReviewPlan(
     profile.setupMistakes[0] ||
     profile.conceptualMisunderstandings[0];
   const keyIdea =
-    profile.strongSkills[0] ||
-    profile.skillMastery.find(
-      (skill) => skill.level === "steady" || skill.level === "strong"
-    )?.skill ||
     recentProblem?.problemType ||
     profile.recentConcepts[0];
   const subject =
@@ -569,41 +623,6 @@ function buildRecommendation(
     title: "Start with a real homework problem",
     description: "Upload a worksheet or paste a question to begin.",
   };
-}
-
-function buildStrengths(
-  profile: LearningProfile,
-  phase: "new" | "early" | "established"
-) {
-  if (phase === "new") {
-    return [
-      "Insights will appear here",
-      "Progress builds as you practice",
-      "Your tutor learns what support helps",
-    ];
-  }
-
-  if (phase === "early") {
-    return profile.recentConcepts.length
-      ? profile.recentConcepts.slice(0, 2)
-      : ["Recent topics will appear here"];
-  }
-
-  const strengths = [
-    ...profile.strongSkills,
-    ...profile.skillMastery
-      .filter((skill) => skill.level === "steady" || skill.level === "strong")
-      .map((skill) => skill.skill),
-    ...profile.recentConcepts.slice(0, 2),
-  ];
-  const uniqueStrengths = Array.from(new Set(strengths.filter(Boolean))).slice(
-    0,
-    4
-  );
-
-  return uniqueStrengths.length
-    ? uniqueStrengths
-    : ["Problem setup", "Step-by-step reasoning", "Asking for help early"];
 }
 
 function formatRelativeTime(dateString: string) {

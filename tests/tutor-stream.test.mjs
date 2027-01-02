@@ -6,12 +6,15 @@ import ts from 'typescript';
 import { NextResponse } from 'next/server.js';
 const require = createRequire(import.meta.url);
 
+const modules = new Map();
 function load(path) {
+  if (modules.has(path)) return modules.get(path);
   const output = ts.transpileModule(fs.readFileSync(path, 'utf8'), {
     compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2020 },
   }).outputText;
   const mod = { exports: {} };
-  new Function('require', 'module', 'exports', output)(require, mod, mod.exports);
+  new Function('require', 'module', 'exports', output)(id=>id.startsWith('./')?load(path.slice(0,path.lastIndexOf('/')+1)+id.slice(2)+'.ts'):require(id), mod, mod.exports);
+  modules.set(path,mod.exports);
   return mod.exports;
 }
 const { createTutorStream } = load('src/lib/tutorStreamServer.ts');
@@ -84,7 +87,7 @@ test('truncated upstream output is not finalized or persisted', async () => {
     persist: async () => { saves++; }, meta: {}, onStage: () => {},
   });
   await assert.rejects(readTutorStream(new Response(stream), h), e => !e.answerComplete);
-  assert.equal(h.state.tokens, 'partial');
+  assert.equal(h.state.tokens, '');
   assert.equal(saves, 0);
 });
 
@@ -129,4 +132,12 @@ test('done terminates reading even when transport remains open', async () => {
   await readTutorStream(new Response(body), h, 10);
   assert.equal(h.state.answer, 'Finished.');
   assert.equal(cancelled, true);
+});
+
+test('safety rejection does not expose an answer, save a record or offer a transport replay',async()=>{
+ const {StudentSafetyError}=load('src/lib/studentModeration.ts');
+ const h=handlers();let saves=0,settles=0;
+ const stream=createTutorStream({generate:async()=>{throw new StudentSafetyError('fixed safe response',422);},persist:async()=>{saves++;},onFinally:async()=>{settles++;},meta:{},onStage:()=>{}});
+ await assert.rejects(readTutorStream(new Response(stream),h),e=>e instanceof TutorStreamError && e.safetyBlocked && !e.answerComplete);
+ assert.equal(h.state.tokens,'');assert.equal(h.state.answer,null);assert.equal(saves,0);assert.equal(settles,1);
 });

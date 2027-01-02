@@ -1,3 +1,4 @@
+import { isTutorConfusion } from "./tutorTurnIntent";
 import type { LearningProfile } from "@/lib/learningProfile";
 import { MAX_MEMORY_STRING_CHARS } from "@/lib/apiSecurity";
 
@@ -35,9 +36,10 @@ type TutoringStateInput = {
   studentMessage: string;
   learningProfile?: Partial<LearningProfile>;
   tutoringSignals?: TutoringSignals;
+  verifiedCompletion?: boolean;
 };
 
-export function detectMistakePatterns(text: string) {
+export function detectTopicCues(text: string) {
   const lowerText = text.toLowerCase();
   const patterns: string[] = [];
 
@@ -66,7 +68,7 @@ export function detectMistakePatterns(text: string) {
   }
 
   if (/arithmetic|calculate|computed|equals|=/.test(lowerText)) {
-    patterns.push("arithmetic accuracy");
+    patterns.push("arithmetic");
   }
 
   return uniqueLimited(patterns, 4);
@@ -77,35 +79,18 @@ export function deriveTutoringState({
   studentMessage,
   learningProfile,
   tutoringSignals = {},
+  verifiedCompletion = false,
 }: TutoringStateInput): TutoringState {
-  const lowerMessage = studentMessage.toLowerCase();
   const hintRequests = tutoringSignals.hintRequests ?? 0;
   const attemptCount = tutoringSignals.attemptCount ?? 0;
   const incorrectAttempts = tutoringSignals.incorrectAttempts ?? 0;
   const conversationTurns = tutoringSignals.conversationTurns ?? 0;
-  const mistakePatterns = detectMistakePatterns(studentMessage);
 
-  const soundsConfused =
-    tutoringSignals.activeConfusionSignal ||
-    /i don't know|idk|stuck|confused|lost|not sure|don't get|no idea|help|overwhelmed/.test(
-      lowerMessage
-    );
+  const soundsConfused = tutoringSignals.activeConfusionSignal || isTutorConfusion(studentMessage);
 
-  const showsCompletion =
-    tutoringSignals.completionSignal ||
-    /solved|finished|done|got it|answer is|final answer|therefore/.test(
-      lowerMessage
-    );
-  const showsFullAttempt =
-    tutoringSignals.answerCheckSignal ||
-    tutoringSignals.fullAttemptSignal ||
-    /^(x|y|[a-z])\s*=|answer is|final answer|therefore|i got|i think|is this right|does this work|=/.test(
-      lowerMessage
-    );
+  const showsFullAttempt = mode === "check_work" && Boolean(tutoringSignals.fullAttemptSignal);
 
-  if (showsCompletion) {
-    return "COMPLETION";
-  }
+  if (verifiedCompletion) return "COMPLETION";
 
   if (
     showsFullAttempt &&
@@ -116,11 +101,8 @@ export function deriveTutoringState({
     return "CONFIDENT";
   }
 
-  if (
-    incorrectAttempts >= 2 ||
-    (mistakePatterns.length > 0 && incorrectAttempts >= 1) ||
-    (learningProfile?.conceptsNeedingReinforcement?.length ?? 0) >= 3
-  ) {
+  // Multiple unsuccessful attempts justify a pacing change, not a diagnosis.
+  if (incorrectAttempts >= 2) {
     return "REPEATED_MISTAKE";
   }
 
@@ -171,9 +153,9 @@ export function getTutoringStateInstructions(state: TutoringState) {
     STRUGGLING:
       "State: STRUGGLING. Slow down. Reduce cognitive load, use smaller steps, add reassurance, and ask an easier question about one visible part of the problem.",
     CONFIDENT:
-      "State: CONFIDENT. The student may be submitting a full or confident attempt. Evaluate their work first. If correct, confirm briefly and offer a next action. If partially correct, name the correct part and isolate the weak step. If incorrect, identify the likely misconception and shift into focused guidance. Use fewer hints and avoid unnecessary scaffolding.",
+      "State: CONFIDENT. The student may be submitting a full or confident attempt. Evaluate their work first. If correct, confirm briefly and offer a next action. If partially correct, name the correct part and isolate the weak step. If incorrect, describe the observed error if supported by the work; otherwise ask a focused diagnostic question. Use fewer hints and avoid unnecessary scaffolding.",
     REPEATED_MISTAKE:
-      "State: REPEATED_MISTAKE. Name the likely misconception directly and gently. Do not repeat the same explanation. Use a smaller subproblem or isolate the source of confusion.",
+      "State: REPEATED_MISTAKE. Repeated difficulty is a pacing cue, not evidence of a specific misconception. Do not repeat the same explanation. Use a smaller subproblem or ask for an intermediate step to identify the error.",
     COMPLETION:
       "State: COMPLETION. Reinforce specific progress, summarize the reasoning pattern, and only now unlock contextual next practice or a harder version.",
   };
@@ -236,7 +218,7 @@ export function summarizeLearningMemory(profile?: Partial<LearningProfile>) {
   const memoryParts = [
     profile.currentSubject ? `Current subject: ${cap(profile.currentSubject)}` : "",
     profile.strongSkills?.length
-      ? `Strong skills: ${capList(profile.strongSkills)}`
+      ? `Historical practice labels (not verified mastery): ${capList(profile.strongSkills)}`
       : "",
     profile.conceptsNeedingReinforcement?.length
       ? `Needs reinforcement: ${capList(profile.conceptsNeedingReinforcement)}`
@@ -260,7 +242,7 @@ export function summarizeLearningMemory(profile?: Partial<LearningProfile>) {
       ? `Recent problem pattern: ${cap(profile.problemHistory[0].problemType ?? "")} (${cap(profile.problemHistory[0].topic ?? "")})`
       : "",
     profile.independenceLevel
-      ? `Independence level: ${cap(profile.independenceLevel)}`
+      ? `Historical support preference (not verified independence): ${cap(profile.independenceLevel)}`
       : "",
     profile.lastReflection ? `Recent reflection: ${cap(profile.lastReflection)}` : "",
     profile.pacingPreference ? `Pacing: ${cap(profile.pacingPreference)}` : "",

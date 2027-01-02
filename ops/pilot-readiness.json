@@ -1,0 +1,69 @@
+{
+  "controls": [
+    {
+      "id": "candidate-regression",
+      "status": "blocked",
+      "reason": "Candidate-specific CI and preview evidence must be independently reviewed."
+    },
+    {
+      "id": "staging-isolation",
+      "status": "blocked",
+      "reason": "Recheck hosted configuration and isolation for release candidate."
+    },
+    {
+      "id": "operator-mfa",
+      "status": "blocked",
+      "reason": "Live operator onboarding and independent identity verification remain unconfirmed."
+    },
+    {
+      "id": "approved-verification-methods",
+      "status": "blocked",
+      "reason": "Age and guardian verification methods must be approved and exercised."
+    },
+    {
+      "id": "privacy-consent-retention",
+      "status": "blocked",
+      "reason": "Final notices, consent, provider handling, retention and deletion schedule require review."
+    },
+    {
+      "id": "adult-and-teen-separation",
+      "status": "blocked",
+      "reason": "Separate adult and teen eligibility and safety journeys require validation."
+    },
+    {
+      "id": "synthetic-enrollment-lifecycle",
+      "status": "blocked",
+      "reason": "Live synthetic invitation, withdrawal and reconciliation not yet demonstrated for current candidate."
+    },
+    {
+      "id": "authenticated-api-and-safety",
+      "status": "blocked",
+      "reason": "Current candidate authenticated end-to-end safety and authorization evidence required."
+    },
+    {
+      "id": "current-backup-restore",
+      "status": "blocked",
+      "reason": "Refresh recovery assurance against current hosted schema and configuration."
+    },
+    {
+      "id": "monitoring-and-stop-drill",
+      "status": "blocked",
+      "reason": "Verify alert delivery, escalation, and emergency suspension for this candidate."
+    },
+    {
+      "id": "approved-pilot-budget",
+      "status": "blocked",
+      "reason": "Explicit pilot spend, token and usage ceilings require owner approval."
+    },
+    {
+      "id": "evaluation-protocol-review",
+      "status": "blocked",
+      "reason": "Review matched forms and scoring before collecting any real learner outcomes."
+    },
+    {
+      "id": "owner-release-approval",
+      "status": "blocked",
+      "reason": "No real enrollment, deployment or paid AI launch has been authorized."
+    }
+  ]
+}

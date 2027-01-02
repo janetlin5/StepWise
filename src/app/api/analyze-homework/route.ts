@@ -1,3 +1,8 @@
+import { StudentSafetyError, assertTutorOutput } from "@/lib/studentModeration";
+import { containsDirectIdentifier, hasExplicitDistress, DISTRESS_NOTICE, PRIVACY_NOTICE, UPLOAD_LABEL, tutorRequestNotice } from "@/lib/studentSafety";
+import { preflightRequest, admitVerifiedAccount } from "@/lib/requestAdmission";
+import { paidAiAllowed } from "@/lib/deploymentIsolation";
+import { AtomicUsageError, prepareAtomicUsage, type AtomicUsageScope } from "@/lib/atomicUsage";
 import { authorizeSession, updateOwnedSession } from "@/lib/sessionOwnership";
 import { ApiInputError, readJsonObject, requireTextWithinLimit, validateLearningProfile } from "@/lib/apiSecurity";
 import { evaluateEquationAnswer, submittedEquation, equationTarget } from "@/lib/equationGrading";
@@ -7,20 +12,14 @@ import OpenAI from "openai";
 import { NextResponse } from "next/server";
 import type { LearningProfile } from "@/lib/learningProfile";
 import {
-  addAnonymousDemoUsageCookie,
-  checkAnonymousDemoUsage,
-} from "@/lib/anonymousDemoLimit";
-import {
-  checkUsageLimit,
   createSupabaseServerClient,
   getAuthenticatedUser,
+  getTutorEligibility,
   getBearerToken,
-  recordUsageEvent,
 } from "@/lib/usageLimits";
 import {
   isAllowedRequestOrigin,
   isValidImageDataUrl,
-  MAX_FILE_NAME_CHARS,
   MAX_TARGET_PROMPT_CHARS,
   sanitizeConversationHistory,
   sanitizeCropRegion,
@@ -94,6 +93,8 @@ type HomeworkAnalysis = {
 class HomeworkAnalysisResponseError extends Error {}
 
 const imageAnalysisPrompt = `
+Focus only on educational content. Do not transcribe or repeat names, contact details, student IDs, or other personal identifiers from the image. Do not solicit private contact or secrets. Keep responses age-appropriate and avoid harmful instructions.
+
 You are StepWise's homework perception system.
 
 Your job is to understand the uploaded homework BEFORE tutoring begins.
@@ -158,6 +159,8 @@ JSON shape:
 `;
 
 const targetedTutoringPrompt = `
+Focus only on educational content. Do not transcribe or repeat names, contact details, student IDs, or other personal identifiers from the image. Do not solicit private contact or secrets. Keep responses age-appropriate and avoid harmful instructions.
+
 You are StepWise, an adaptive tutor looking at a student's uploaded homework.
 
 Your job:
@@ -225,9 +228,12 @@ JSON shape:
 `;
 
 export async function POST(request: Request) {
+  const admission = preflightRequest(request, "analyze-homework");
+  if (admission) return admission;
   const requestId = crypto.randomUUID();
   const startedAt = performance.now();
   let previousMark = startedAt;
+  let usageScope: AtomicUsageScope | undefined;
   const mark = (stage: string) => {
     const now = performance.now();
     console.info("Homework analysis timing", {
@@ -249,6 +255,10 @@ export async function POST(request: Request) {
       );
     }
 
+    if (!paidAiAllowed(process.env)) {
+      return NextResponse.json({ message: "AI tutoring is not enabled for this deployment." }, { status: 503 });
+    }
+
     if (!process.env.OPENAI_API_KEY) {
       return NextResponse.json(
         {
@@ -261,9 +271,7 @@ export async function POST(request: Request) {
 
     const body = (await readJsonObject(request, 4400000, ["fileName", "fileType", "fileDataUrl", "originalFileDataUrl", "mode", "targetPrompt", "sessionId"])) as AnalyzeHomeworkRequest;
     validateLearningProfile(body.learningProfile);
-    const fileName =
-      truncateText(body.fileName?.trim() ?? "", MAX_FILE_NAME_CHARS) ||
-      "uploaded homework";
+    const fileName = UPLOAD_LABEL;
     const fileType = body.fileType?.trim() || "";
     const fileDataUrl = body.fileDataUrl ?? "";
     if (!isValidImageDataUrl(fileDataUrl)) {
@@ -292,8 +300,24 @@ export async function POST(request: Request) {
       body.targetPrompt,
       MAX_TARGET_PROMPT_CHARS
     );
+    if (hasExplicitDistress(targetPrompt)) {
+      return NextResponse.json({ message: DISTRESS_NOTICE }, { status: 400, headers: { "Cache-Control": "no-store" } });
+    }
+    if (containsDirectIdentifier(targetPrompt, body.conversationHistory, body.learningProfile)) {
+      return NextResponse.json({ message: PRIVACY_NOTICE }, { status: 400, headers: { "Cache-Control": "no-store" } });
+    }
+    const policyNotice = tutorRequestNotice(targetPrompt);
+    if (policyNotice) return NextResponse.json({ message: policyNotice }, { status: 422, headers: { "Cache-Control": "no-store" } });
+    const accessToken = getBearerToken(request);
+    if (request.headers.has('authorization') && !accessToken) return NextResponse.json({message:'Please sign in with a valid account.'},{status:401});
+    const user = await getAuthenticatedUser(accessToken);
+    if (!accessToken || !user || user.is_anonymous) return NextResponse.json({message:"Sign in with an approved account to use tutoring."},{status:401,headers:{"Cache-Control":"no-store"}});
+    if (!await getTutorEligibility(accessToken)) return NextResponse.json({message:"Tutoring access is not currently approved for this account."},{status:403,headers:{"Cache-Control":"no-store"}});
+    if (user && !user.is_anonymous) {
+      const accountAdmission = admitVerifiedAccount("analyze-homework", user.id);
+      if (accountAdmission) return accountAdmission;
+    }
     const cropRegion = sanitizeCropRegion(body.cropRegion);
-    const learningProfile = body.learningProfile;
     // Same runtime role validation as demo-help: injected system entries
     // must never reach the model.
     const conversationHistory = sanitizeConversationHistory(body.conversationHistory);
@@ -303,9 +327,9 @@ export async function POST(request: Request) {
     const equationCheck = mode === "targeted_tutoring" && answerCheckIntent && submittedEquation(targetPrompt) !== null;
     const exactCheck = coordinateCheck || equationCheck;
     const visionTargetPrompt = equationCheck ? equationTarget(targetPrompt) : coordinateCheck ? coordinateTarget(targetPrompt) : targetPrompt;
-    const accessToken = getBearerToken(request);
-    const user = await getAuthenticatedUser(accessToken);
-    const anonymousUsage = user ? null : checkAnonymousDemoUsage(request);
+    // Account profile data is not accepted from the browser.
+    const learningProfile = user ? undefined : body.learningProfile;
+    
 
 
     if (!fileType.startsWith("image/")) {
@@ -321,47 +345,15 @@ export async function POST(request: Request) {
       });
     }
 
-    if (user) {
-      const usageCheck = await checkUsageLimit({
-        userId: user.id,
-        eventType: "upload_analysis",
-        accessToken,
-      });
-
-      if (!usageCheck.allowed) {
-        return NextResponse.json(
-          {
-            message:
-              usageCheck.message ||
-              "You've reached today's free homework upload limit. Come back later or create an account to keep learning.",
-            used: usageCheck.used,
-            limit: usageCheck.limit,
-            resetAt: usageCheck.resetAt,
-          },
-          { status: 403 }
-        );
-      }
-    } else if (anonymousUsage && !anonymousUsage.allowed) {
-      return NextResponse.json(
-        {
-          message: anonymousUsage.message,
-          used: anonymousUsage.used,
-          limit: anonymousUsage.limit,
-        },
-        { status: 403 }
-      );
-    }
-
     mark("authentication_and_usage");
     if (user) {
       sessionId = await authorizeSession(createSupabaseServerClient(accessToken), sessionId, user.id);
     }
 
-    const openai = new OpenAI({
-      apiKey: process.env.OPENAI_API_KEY,
-      timeout: 45000,
-      maxRetries: 0,
-    });
+    const visionModel = process.env.OPENAI_VISION_MODEL ?? process.env.OPENAI_MODEL ?? "gpt-4.1";
+    usageScope = await prepareAtomicUsage({request,accessToken,userId:user.id,eventType:"upload_analysis",payload:body,
+      models:[...new Set([visionModel,process.env.OPENAI_MODEL ?? "gpt-4.1-mini"])],maxCalls:2,maxOutputTokens:3000});
+    const openai = usageScope.meter(new OpenAI({apiKey:process.env.OPENAI_API_KEY,timeout:45000,maxRetries:0}));
 
     const completion = await openai.chat.completions.create({
       model:
@@ -443,6 +435,7 @@ ${exactCheck ? "Extract the original problem only. Do not solve or evaluate answ
         },
       ],
       temperature: 0.25,
+      max_completion_tokens: 3000,
       response_format: { type: "json_object" },
     });
 
@@ -463,13 +456,9 @@ ${exactCheck ? "Extract the original problem only. Do not solve or evaluate answ
       analysis.message = buildAnswerEvaluationMessage(analysis.answerEvaluation, { includeExplanation: true });
     }
 
+    assertTutorOutput(analysis);
+    await usageScope.finish();
     if (user) {
-      await recordUsageEvent({
-        userId: user.id,
-        eventType: "upload_analysis",
-        accessToken,
-      });
-
       try {
         await persistWorksheetContext({
           accessToken,
@@ -482,8 +471,8 @@ ${exactCheck ? "Extract the original problem only. Do not solve or evaluate answ
           cropRegion,
           mode,
         });
-      } catch (error) {
-        console.error("Worksheet context save error:", error);
+      } catch {
+        console.error("Worksheet context save error:");
       }
     }
 
@@ -491,29 +480,26 @@ ${exactCheck ? "Extract the original problem only. Do not solve or evaluate answ
     const response = NextResponse.json({
       ...analysis,
       sessionId,
-      anonymousUsage: anonymousUsage
-        ? {
-            used: anonymousUsage.used + 1,
-            limit: anonymousUsage.limit,
-          }
-        : undefined,
     });
-
-    if (anonymousUsage) {
-      return addAnonymousDemoUsageCookie(response, anonymousUsage.used + 1);
-    }
 
     return response;
   } catch (error) {
+    if (usageScope) await usageScope.finish().catch(() => {});
+    if (error instanceof StudentSafetyError) {
+      return NextResponse.json({ message: error.message }, { status: error.status, headers: { "Cache-Control": "no-store" } });
+    }
     if (error instanceof ApiInputError) {
       return NextResponse.json({ message: error.message }, { status: error.status });
+    }
+    if (error instanceof AtomicUsageError) {
+      return NextResponse.json({message:error.message},{status:error.status,headers:{"Cache-Control":"no-store"}});
     }
     mark("failed");
     const timeout = error instanceof OpenAI.APIConnectionTimeoutError;
     const invalidResponse = error instanceof HomeworkAnalysisResponseError;
     const status = error instanceof OpenAI.APIError ? error.status : undefined;
     console.error("Homework analysis failed", { requestId, timeout, status });
-    return NextResponse.json(
+    const failedResponse = NextResponse.json(
       {
         message: invalidResponse
           ? "I couldn’t process the image analysis response. Please try the upload again."
@@ -527,6 +513,7 @@ ${exactCheck ? "Extract the original problem only. Do not solve or evaluate answ
       },
       { status: timeout ? 504 : status === 429 ? 503 : 502 }
     );
+    return failedResponse;
   }
 }
 
@@ -749,7 +736,7 @@ function normalizeWorksheetContext(value: unknown) {
   }
 
   return {
-    fileName: context.fileName ?? "",
+    fileName: UPLOAD_LABEL,
     fileType: context.fileType ?? "",
     visualSummary: context.visualSummary ?? "",
     currentProblem: context.currentProblem ?? "",

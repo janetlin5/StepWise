@@ -1,14 +1,16 @@
+import { StudentSafetyError, assertTutorOutput } from "./studentModeration";
 type Chunk = {
   choices: { delta: { content?: string | null }; finish_reason?: string | null }[];
 };
 
 /** Keep the response alive through persistence; never replay generation. */
-export function createTutorStream({ generate, persist, meta, onStage, heartbeatMs = 5000 }: {
+export function createTutorStream({ generate, persist, meta, onStage, onFinally, heartbeatMs = 5000 }: {
   generate: (signal: AbortSignal) => Promise<AsyncIterable<Chunk>>;
   persist: (message: string) => Promise<void>;
   meta: unknown;
   onStage: (stage: string) => void;
   heartbeatMs?: number;
+  onFinally?: () => Promise<void>;
 }) {
   const abort = new AbortController();
   let cancelled = false;
@@ -34,23 +36,26 @@ export function createTutorStream({ generate, persist, meta, onStage, heartbeatM
           if (token) {
             if (!text) onStage("first_token");
             text += token;
-            send("token", { text: token });
           }
         }
         // EOF or a token limit is not a successfully completed answer.
         if (finishReason !== "stop" || !text.trim()) throw new Error("Incomplete generation");
+        assertTutorOutput(text.trim());
         onStage("generation_complete");
         answerComplete = true;
+        send("token", { text: text.trim() });
         send("answer_complete", { text: text.trim() });
         await persist(text.trim());
         send("done", {});
         onStage("done");
-      } catch {
+      } catch (error) {
         onStage(cancelled ? "cancelled" : answerComplete ? "save_failed" : "generation_failed");
-        send("error", { phase: answerComplete ? "saving" : "generation" });
+        send("error", { phase: answerComplete ? "saving" : "generation", ...(error instanceof StudentSafetyError ? { safety: true } : {}) });
       } finally {
         clearInterval(heartbeat);
         abort.abort();
+        // Reconcile completed or uncertain provider usage even on client disconnect.
+        try { await onFinally?.(); } catch { onStage("usage_reconciliation_pending"); }
         if (!cancelled) controller.close();
       }
     },
