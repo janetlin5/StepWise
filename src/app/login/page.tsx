@@ -85,6 +85,7 @@ export default function LoginPage() {
               {isLoading ? "Signing in…" : "Sign in"}
             </button>
           </form>
+          {process.env.NEXT_PUBLIC_STEPWISE_DEPLOYMENT === "preview" && <Link href="/auth/recovery" className="mt-4 inline-block text-sm font-semibold text-cyan-800 hover:underline">Forgot your password?</Link>}
           {message && <p role="alert" className="mt-4 rounded-2xl bg-slate-50 px-4 py-3 text-sm leading-6 text-slate-700">{message}</p>}
           <p className="mt-6 text-sm text-slate-600">If you were invited but cannot sign in, contact your pilot organizer. Never share your password or verification codes.</p>
           <p className="mt-3 text-sm text-slate-600">Not enrolled? <Link href="/try" className="font-semibold text-cyan-800 hover:underline">Try sample practice</Link> instead.</p>
