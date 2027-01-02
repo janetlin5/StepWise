@@ -44,9 +44,10 @@ export function recommendPractice(families: readonly FamilyProgress[], focus?: E
     action: p.reviewDue ? "review" : reason === "challenge" ? "challenge" : "practice",
   });
   // Direct, recent failure takes precedence over an inferred gap. Stable ties:
-  // due recovery first, then a matching observed error, then curriculum order.
+  // due recovery first, then repeated direct difficulty, then a matching observed error, then curriculum order.
   const failed = prerequisites.filter(p => p.status === "review_needed").sort((a,b) =>
     Number(b.reviewDue) - Number(a.reviewDue) ||
+    Number(b.gapEvidence === "repeated_difficulty") - Number(a.gapEvidence === "repeated_difficulty") ||
     Number(b.family === suggested) - Number(a.family === suggested));
   if (failed[0]) return make(failed[0], "foundation_retry");
 

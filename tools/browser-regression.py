@@ -84,6 +84,9 @@ def run(local):
                 reply(status=204)
             elif path == "/rest/v1/learning_profiles" and method == "GET":
                 reply([])
+            elif path == "/rest/v1/learning_sessions" and method == "GET":
+                assert request.headers.get("authorization") == "Bearer " + accounts[B]["access_token"]
+                reply([])
             else:
                 unexpected.append((method, origin, path))
                 route.abort()
@@ -100,6 +103,21 @@ def run(local):
                     reply({"session": item, "messages": [{"id": CHAT, "role": "assistant", "content": name, "created_at": item["started_at"]}]})
                 else:
                     reply({"conversations": [item]})
+            elif path == "/api/mastery-check" and method == "GET":
+                assert request.headers.get("authorization") == "Bearer " + accounts[B]["access_token"]
+                families = [
+                    {"family": "addition", "label": "One-step addition and subtraction", "status": "building",
+                     "gapEvidence": "recovery_observed", "spacedPasses": 1, "nextDifficulty": "standard", "reviewDue": False},
+                    {"family": "multiplication", "label": "One-step multiplication and division", "status": "review_needed",
+                     "gapEvidence": "repeated_difficulty", "spacedPasses": 0, "nextDifficulty": "standard", "reviewDue": False,
+                     "reviewKind": "recovery", "daysUntilReview": 1},
+                    {"family": "two_step", "label": "Two-step linear equations", "status": "building",
+                     "gapEvidence": "no_current_difficulty", "spacedPasses": 1, "nextDifficulty": "standard", "reviewDue": False},
+                ]
+                reply({"families": families, "legacyChecks": 0,
+                       "recommendation": {"version": "linear-path-v1", "goal": "two_step", "family": "multiplication",
+                                          "action": "practice", "reason": "foundation_retry", "variant": 0},
+                       "transfer": {"status": "completed", "modelScore": 1, "answerScore": 2}})
             elif path == "/api/demo-help" and method == "POST":
                 body = request.post_data_json
                 assert request.headers.get("authorization") == "Bearer " + accounts[A]["access_token"]
@@ -230,9 +248,37 @@ def run(local):
         expect(page.get_by_text("Account B synthetic chat", exact=True).first).to_be_visible(timeout=30000)
         expect(page.get_by_text("Account A synthetic chat", exact=True)).to_have_count(0)
         expect(draft).to_have_value("")
+        print("PASS: token refresh retains draft; logout and account switch isolate workspace", flush=True)
+        page.goto(ORIGIN + "/dashboard")
+        expect(page.get_by_text("Recent checks at least 24 hours apart suggest revisiting this skill.")).to_be_visible(timeout=30000)
+        expect(page.get_by_text("A later check showed recovery. Keep practicing to retain it.")).to_be_visible()
+        drill = page.get_by_role("region", name="Undo multiplication")
+        drill.get_by_role("button", name="Start guided reinforcement").click()
+        drill.get_by_role("button", name="Multiply both sides by -3", exact=True).click()
+        expect(drill.get_by_role("status")).to_contain_text("Try again.")
+        drill.get_by_role("button", name="Divide both sides by -3", exact=True).click()
+        expect(drill.get_by_role("status")).to_contain_text("Correct.")
+        drill.get_by_role("button", name="Continue").click()
+        drill.get_by_role("button", name="y = -10", exact=True).click()
+        drill.get_by_role("button", name="Continue").click()
+        drill.get_by_role("button", name="Divide both sides by 3", exact=True).click()
+        drill.get_by_role("button", name="Continue").click()
+        drill.get_by_role("button", name="y = 11", exact=True).click()
+        drill.get_by_role("button", name="Finish guided practice").click()
+        expect(drill.get_by_role("status")).to_contain_text("Guided practice complete")
+        applied = page.get_by_role("region", name="Translate a situation into an equation")
+        applied.get_by_role("button", name="Start guided reinforcement").click()
+        applied.get_by_role("button", name="2x + 3 = 11", exact=True).click()
+        expect(applied.get_by_role("status")).to_contain_text("Correct.")
+        expect(page.get_by_role("region", name="Solve and verify a word problem")).to_have_count(0)
+        assert support_calls == ["general"], "Guided reinforcement must not dispatch AI"
+        assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+        publish("SIGNED_OUT", None)
+        expect(applied).to_have_count(0)
+        expect(drill).to_have_count(0)
         assert not unexpected, f"Unexpected request destinations: {unexpected}"
         assert not errors, "Unexpected browser runtime error"
-        print("PASS: token refresh retains draft; logout and account switch isolate workspace", flush=True)
+        print("PASS: spaced difficulty and recovery, targeted guided algebra and modeling, no AI dispatch, logout clears practice", flush=True)
         context.close()
         browser.close()
 

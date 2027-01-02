@@ -377,12 +377,14 @@ export default function DashboardPage() {
                 }[item.status]}</p>
                 <p className="mt-1 text-sm text-slate-600">{Math.min(item.spacedPasses,3)} of 3 spaced passes{item.nextDifficulty==="challenge"?" · Challenge available":""}</p>
                 {item.reviewKind&&<p className="mt-2 text-xs text-slate-600">{item.reviewDue?"Review available":`Next review in ${item.daysUntilReview} day(s)`}</p>}
+                {item.gapEvidence==="repeated_difficulty"&&<p className="mt-2 text-sm text-slate-700">Recent checks at least 24 hours apart suggest revisiting this skill.</p>}
+                {item.gapEvidence==="recovery_observed"&&<p className="mt-2 text-sm text-cyan-800">A later check showed recovery. Keep practicing to retain it.</p>}
                 {item.reviewFocus&&<p className="mt-1 text-xs text-slate-600">Practice focus: {item.reviewFocus}</p>}
                 {item.lastReview&&<p className="mt-1 text-xs text-slate-500">Last review: {item.lastReview==="practice_needed"?"More practice recommended":"Both answers correct"}</p>}
               </article>)}
             </div>
             {reviewOwner&&<DueReview key={reviewOwner} owner={reviewOwner} families={masteryProgress.families} recommendation={masteryProgress.recommendation??null} onProgress={progress=>{if(activeOwner.current===reviewOwner)setMasteryProgress(progress);}}/>}
-            {reviewOwner&&masteryProgress.transfer&&<AppliedCheck key={`applied-${reviewOwner}`} owner={reviewOwner} summary={masteryProgress.transfer} onProgress={progress=>{if(activeOwner.current===reviewOwner)setMasteryProgress(progress);}}/>}
+            {reviewOwner&&masteryProgress.transfer&&<AppliedCheck key={`applied-${reviewOwner}`} owner={reviewOwner} summary={masteryProgress.transfer} variant={masteryProgress.recommendation?.variant??0} onProgress={progress=>{if(activeOwner.current===reviewOwner)setMasteryProgress(progress);}}/>}
             {masteryProgress.legacyChecks>0&&<p className="mt-3 text-xs text-slate-500">{masteryProgress.legacyChecks} earlier check(s) are preserved but do not establish a skill-specific result.</p>}
             <p className="mt-3 text-xs text-slate-500">Evidence uses the last 30 days. Reviews refresh evidence without replacing the three separate tutoring checks. Correct answers do not prove that you worked without help.</p>
           </>}

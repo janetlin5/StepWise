@@ -1,6 +1,7 @@
 "use client";
 import {useEffect,useRef,useState} from "react";
 import {supabase} from "@/lib/supabaseClient";
+import ReinforcementPractice from "./ReinforcementPractice";
 import type {MasteryProgress} from "@/lib/masteryEvidence";
 import type {TransferSummary} from "@/lib/transferCheck";
 
@@ -8,7 +9,7 @@ type Question={prompt:string;unit:string};
 type Pending={status:"pending";checkId:string;attempt:string;items:Question[]};
 type Completed={status:"completed";modelScore:number;answerScore:number;items:(Question&{model:string;answer:number;modelCorrect:boolean;answerCorrect:boolean})[]};
 const blank=()=>[{model:"",answer:""},{model:"",answer:""}];
-export default function AppliedCheck({owner,summary,onProgress}:{owner:string;summary:TransferSummary;onProgress:(progress:MasteryProgress)=>void}){
+export default function AppliedCheck({owner,summary,variant=0,onProgress}:{owner:string;summary:TransferSummary;variant?:number;onProgress:(progress:MasteryProgress)=>void}){
  const [pending,setPending]=useState<Pending|null>(null),[result,setResult]=useState<Completed|null>(null);
  const [answers,setAnswers]=useState(blank),[busy,setBusy]=useState(false),[message,setMessage]=useState("");
  const [refreshNeeded,setRefreshNeeded]=useState(false);
@@ -68,6 +69,10 @@ export default function AppliedCheck({owner,summary,onProgress}:{owner:string;su
      </div>)}
      <button type="button" disabled={busy} onClick={()=>setResult(null)} className="text-sm font-medium text-cyan-800 underline">Done</button>
    </div>}
+   {!pending&&!refreshNeeded&&summary.status==="completed"&&
+     (summary.modelScore===0||summary.modelScore===1)&&<ReinforcementPractice key={`${owner}:modeling:${variant}`} skill="modeling" variant={variant} disabled={busy}/>}
+   {!pending&&!refreshNeeded&&summary.status==="completed"&&
+     (summary.answerScore===0||summary.answerScore===1)&&<ReinforcementPractice key={`${owner}:calculation:${variant}`} skill="calculation" variant={variant} disabled={busy}/>}
    {refreshNeeded&&<p role="status" className="mt-2 text-sm text-slate-600">Result saved. Refresh this page to update your applied-practice status.</p>}
    {busy&&<p role="status" className="mt-2 text-xs text-slate-600">Checking…</p>}
    {message&&<p role="alert" className="mt-2 text-sm text-slate-700">{message}</p>}

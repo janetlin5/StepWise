@@ -488,16 +488,117 @@ test("applied transfer status returns no anchor, variant, raw input or answer ke
 test("applied UI renders separate scores, no answer key before start, and gates the action",()=>{
  const React=nativeRequire("react"),{renderToStaticMarkup}=nativeRequire("react-dom/server"),source=fs.readFileSync("src/components/AppliedCheck.tsx","utf8"),exp={};
  const js=ts.transpileModule(source,{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022,jsx:ts.JsxEmit.ReactJSX}}).outputText;
- new Function("exports","require",js)(exp,id=>id==="@/lib/supabaseClient"?{supabase:{}}:nativeRequire(id));
+ const drillSource=fs.readFileSync("src/components/ReinforcementPractice.tsx","utf8"),drill={};
+ const drillJs=ts.transpileModule(drillSource,{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022,jsx:ts.JsxEmit.ReactJSX}}).outputText;
+ new Function("exports","require",drillJs)(drill,id=>id==="@/lib/reinforcementPractice"?load("src/lib/reinforcementPractice.ts"):nativeRequire(id));
+ new Function("exports","require",js)(exp,id=>id==="@/lib/supabaseClient"?{supabase:{}}:id==="./ReinforcementPractice"?drill:nativeRequire(id));
  const render=summary=>renderToStaticMarkup(React.createElement(exp.default,{owner,summary,onProgress:()=>{}}));
  assert.match(render({status:"not_ready"}),/Complete a recent successful two-step/);
  assert.doesNotMatch(render({status:"not_ready"}),/<button/);
  assert.match(render({status:"available"}),/Start applied check/);
  const completed=render({status:"completed",modelScore:1,answerScore:2});
  assert.match(completed,/1 of 2 models/);assert.match(completed,/2 of 2 calculations/);
- assert.match(completed,/View results/);assert.ok(!completed.includes(owner));assert.doesNotMatch(completed,/One valid original model/);
+ assert.match(completed,/View results/);assert.match(completed,/Translate a situation into an equation/);assert.doesNotMatch(completed,/Solve and verify a word problem/);assert.ok(!completed.includes(owner));assert.doesNotMatch(completed,/One valid original model/);
  assert.doesNotMatch(source,/localStorage|sessionStorage|openai/i);
  assert.match(source,/session\?\.user\.id!==owner/);
  const memory=fs.readFileSync("src/lib/learningMemory.ts","utf8");
  assert.match(memory,/!signal.signal_type.startsWith\("independent_linear_"\)/);
+});
+
+test("gap evidence requires separate spaced checks, not repeated clicks, and clears on verified recovery",()=>{
+ const now=Date.now(), family=(rows,key="addition")=>mastery.deriveMastery(rows,owner,now).progress.families.find(f=>f.family===key);
+ const first=evidence(200,now-5*day,{family:"addition",score:1});
+ const second=evidence(201,now-3*day,{family:"addition",score:0});
+ const recent=evidence(202,now-4.5*day,{family:"addition",score:1});
+ const reviewFail=reviewEvidence(first,now-3*day,1,"recovery");
+ assert.equal(family([]).gapEvidence,"not_assessed");
+ assert.equal(family([first,first]).gapEvidence,"recent_difficulty");
+ assert.equal(family([first,recent]).gapEvidence,"recent_difficulty");
+ assert.equal(family([first,reviewFail]).gapEvidence,"recent_difficulty");
+ assert.equal(family([second,first,first]).gapEvidence,"repeated_difficulty");
+ assert.equal(family([first,evidence(203,now-3*day,{family:"multiplication",score:0})]).gapEvidence,"recent_difficulty");
+ assert.equal(family([first,evidence(204,now-3*day,{family:"addition",score:0,user:"foreign"})]).gapEvidence,"recent_difficulty");
+ const recovery=reviewEvidence(second,now-day,2,"recovery");
+ const recovered=family([first,second,recovery]);
+ assert.equal(recovered.gapEvidence,"recovery_observed");
+ assert.equal(recovered.spacedPasses,0);
+ assert.equal(recovered.nextDifficulty,"standard");
+ assert.equal(family([first,second,recovery,evidence(205,now-day/2,{family:"addition",score:1})]).gapEvidence,"recent_difficulty");
+ assert.equal(family([first,evidence(206,now-3*day,{family:"addition"}),second]).gapEvidence,"recent_difficulty");
+ assert.equal(family([evidence(207,now-31*day,{family:"addition",score:0})]).gapEvidence,"not_assessed");
+ assert.equal(family([evidence(208,now-day,{family:"addition"})]).gapEvidence,"no_current_difficulty");
+});
+test("due recovery remains first; repeated direct difficulty prioritizes reinforcement over one isolated failure",()=>{
+ const now=Date.now();
+ const multiply=[evidence(211,now-5*day,{family:"multiplication",score:0}),evidence(212,now-3*day,{family:"multiplication",score:1})];
+ const add=evidence(213,now-3*day,{family:"addition",score:1});
+ const result=mastery.deriveMastery([add,...multiply],owner,now).progress;
+ assert.equal(result.recommendation.family,"multiplication");
+ assert.equal(result.recommendation.action,"review");
+ const newFail=evidence(214,now-day/4,{family:"multiplication",score:1});
+ assert.equal(mastery.deriveMastery([add,...multiply,newFail],owner,now).progress.recommendation.family,"addition");
+});
+test("gap status is a bounded owner-scoped aggregate and uses the existing read only",async()=>{
+ process.env.SUPABASE_SERVICE_ROLE_KEY="fixture-only";
+ const now=Date.now(), first=evidence(221,now-4*day,{family:"addition",score:1}),second=evidence(222,now-2*day,{family:"addition",score:0});
+ const f=fixture({history:[first,second]});
+ const res=await f.progress(), data=await res.json();
+ assert.equal(res.status,200);
+ assert.equal(f.reads,1);
+ assert.equal(f.inserts,0);assert.equal(f.updates,0);
+ assert.equal(data.families.find(x=>x.family==="addition").gapEvidence,"repeated_difficulty");
+ for(const secret of [owner,first.id,second.id,first.session_id,second.session_id,"settledAt","questions","answers"])assert.ok(!JSON.stringify(data).includes(secret));
+ f.setUser("foreign");const foreign=await (await f.progress()).json();
+ assert.equal(foreign.families.find(x=>x.family==="addition").gapEvidence,"not_assessed");
+});
+const reinforcement=load("src/lib/reinforcementPractice.ts");
+test("all 180 algebra reinforcement variants are exact, different examples with bounded choices",()=>{
+ for(const family of mastery.FAMILIES)for(let variant=0;variant<60;variant++){
+   const steps=reinforcement.buildReinforcement(family,variant);
+   assert.equal(steps.length,4);
+   const first=steps[0].context, second=steps[2].context;
+   assert.notEqual(first,second);
+   for(const index of [0,2]){
+     const q=steps[index].context,answer=steps[index+1].choices[steps[index+1].correct];
+     assert.equal(math.equationFamily(q),family);
+     assert.equal(grade.gradeExplicitLinearSolve(q,answer)?.completedProblem,true);
+     for(const [i,candidate] of steps[index+1].choices.entries()){
+       if(i!==steps[index+1].correct)assert.equal(grade.gradeExplicitLinearSolve(q,candidate)?.completedProblem,false);
+     }
+     const m=q.replace(/\s/g,"").match(/^Solve(-?\d*)[xy]([+-]\d+)?=(-?\d+)\.$/);
+     const a=m[1]===""?1:Number(m[1]),b=Number(m[2]??0);
+     const next=steps[index].choices[steps[index].correct];
+     assert.equal(next,b!==0?`${b>0?"Subtract":"Add"} ${Math.abs(b)} on both sides`:`Divide both sides by ${a}`);
+   }
+   for(const step of steps){assert.equal(new Set(step.choices).size,3);assert.ok(step.feedback.every(Boolean));}
+ }
+ for(const [skill,variant] of [["__proto__",0],["unknown",0],["addition",60],["addition",-1],["addition",NaN]])assert.equal(reinforcement.buildReinforcement(skill,variant),null);
+});
+test("120 applied variants distinguish modeling from calculating and have positive exact solutions",()=>{
+ for(let variant=0;variant<60;variant++){
+   const models=reinforcement.buildReinforcement("modeling",variant),calc=reinforcement.buildReinforcement("calculation",variant);
+   for(let i=0;i<2;i++){
+     const model=models[i].choices[models[i].correct],solution=calc[i].choices[calc[i].correct];
+     assert.ok(Number(solution)>0);
+     assert.ok(calc[i].context.includes(model));
+     assert.equal(grade.gradeExplicitLinearSolve("Solve "+model.replace("−","-")+".","x="+solution)?.completedProblem,true);
+     assert.equal(new Set(models[i].choices).size,3);
+     assert.equal(new Set(calc[i].choices).size,3);
+     const values=grade.gradeExplicitLinearSolve("Solve "+model.replace("−","-")+".","x="+(Number(solution)+1));
+     assert.equal(values?.completedProblem,false);
+     const expectedA=2+(variant+i)%5,expectedRoot=4+(variant+i)%9,expectedB=Math.min(3+(variant+2*i)%7,expectedA*expectedRoot-1);
+     assert.equal(Number(solution),expectedRoot);
+     assert.equal(model,`${expectedA}x ${i===0?"+":"−"} ${expectedB} = ${i===0?expectedA*expectedRoot+expectedB:expectedA*expectedRoot-expectedB}`);
+   }
+ }
+});
+test("local reinforcement is opt-in and does not call APIs, change mastery, or store answers",()=>{
+ const source=fs.readFileSync("src/components/ReinforcementPractice.tsx","utf8");
+ const lib=fs.readFileSync("src/lib/reinforcementPractice.ts","utf8");
+ assert.match(source,/No progress is saved and no mastery credit is awarded/);
+ assert.doesNotMatch(source+lib,/fetch\(|localStorage|sessionStorage|supabase|openai/i);
+ const review=fs.readFileSync("src/components/DueReview.tsx","utf8");
+ assert.match(review,/recommendation&&!refreshNeeded&&!pending&&!result&&recommendation.version/);
+ const applied=fs.readFileSync("src/components/AppliedCheck.tsx","utf8");
+ assert.match(applied,/!pending&&!refreshNeeded&&summary.status==="completed"/);
 });

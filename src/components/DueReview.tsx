@@ -1,6 +1,7 @@
 "use client";
 import {useEffect,useRef,useState} from "react";
 import PracticePath from "./PracticePath";
+import ReinforcementPractice from "./ReinforcementPractice";
 import type {PracticeRecommendation} from "@/lib/practicePath";
 import {supabase} from "@/lib/supabaseClient";
 import type {FamilyProgress,MasteryProgress} from "@/lib/masteryEvidence";
@@ -48,6 +49,11 @@ export default function DueReview({owner,families,recommendation,onProgress}:{ow
   if(!due.length&&!pending&&!result&&!message&&!recommendation)return null;
   return <>
   {recommendation&&!refreshNeeded&&!pending&&!result&&<PracticePath recommendation={recommendation} families={families} busy={busy} onReview={start}/>}
+  {recommendation&&!refreshNeeded&&!pending&&!result&&recommendation.version==="linear-path-v1"&&
+    ["foundation_retry","possible_foundation_gap","skill_retry"].includes(recommendation.reason)&&
+    families.some(item=>item.family===recommendation.family)&&
+    <ReinforcementPractice key={`${owner}:${recommendation.family}:${recommendation.variant}:${recommendation.reason}`}
+      skill={recommendation.family} variant={recommendation.variant} disabled={busy}/>}
   {refreshNeeded&&<p role="status" className="mt-3 text-sm text-slate-600">Your review was saved. Refresh this page to update your practice recommendations.</p>}
   {((otherDue.length>0&&!refreshNeeded)||pending||result||message||busy)&&<div className="mt-4 rounded-2xl border border-cyan-200 bg-cyan-50/60 p-4">
     <h3 className="font-semibold text-slate-900">Practice review</h3>

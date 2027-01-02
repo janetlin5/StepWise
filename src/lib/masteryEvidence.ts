@@ -16,10 +16,11 @@ export const FAMILY_LABELS: Record<EquationFamily,string> = {
   two_step: "Two-step linear equations",
 };
 export type EvidenceStatus = "not_yet_checked" | "building" | "review_needed" | "consistent" | "review_due";
+export type GapEvidence = "not_assessed" | "recent_difficulty" | "repeated_difficulty" | "recovery_observed" | "no_current_difficulty";
 export type FamilyProgress = {
   family: EquationFamily; label: string; status: EvidenceStatus; spacedPasses: number; nextDifficulty: CheckDifficulty;
   reviewDue:boolean; daysUntilReview:number|null; reviewKind:"retention"|"recovery"|null;
-  reviewFocus:string|null; lastReview:"passed"|"recovery_passed"|"practice_needed"|null;
+  gapEvidence:GapEvidence; reviewFocus:string|null; lastReview:"passed"|"recovery_passed"|"practice_needed"|null;
 };
 export type MasteryProgress = { families: FamilyProgress[]; legacyChecks: number; recommendation: PracticeRecommendation|null; transfer?:TransferSummary };
 export type EvidenceRow = { id: string; session_id: string|null; signal_type: string; created_at: string; metadata: unknown };
@@ -63,17 +64,31 @@ export function deriveMastery(rows: EvidenceRow[], userId: string, now: number):
     // Equal timestamps: process review last for a failed result (conservative).
     const items=evidence.filter(e=>e.family===family).sort((a,b)=>a.time-b.time||b.score-a.score||a.id.localeCompare(b.id));
     let spacedPasses=0,lastPass=-Infinity,lastOutcome:typeof items[number]|undefined;
+    // Only distinct, spaced, scored independent tutoring checks establish
+    // repeated difficulty. Reviews may demonstrate recovery, but a chain of
+    // reviews attached to the same session cannot manufacture recurrence.
+    let firstFailedCheck: {sessionId:string;time:number}|undefined;
+    let repeatedDifficulty=false, priorDifficulty=false, recovered=false;
     let needsReview=false, lastReview:FamilyProgress["lastReview"]=null, recoveryFocus:ErrorPattern|undefined;
     for(const item of items){
       lastOutcome=item;
       if(item.review)lastReview=item.score===2?(item.kind==="recovery"?"recovery_passed":"passed"):"practice_needed";
       if(item.score!==2){
         spacedPasses=0;lastPass=-Infinity;needsReview=true;
+        priorDifficulty=true;recovered=false;
+        if(!item.review){
+          if(!firstFailedCheck) firstFailedCheck={sessionId:item.sessionId,time:item.time};
+          else if(item.sessionId!==firstFailedCheck.sessionId&&item.time-firstFailedCheck.time>=DAY) repeatedDifficulty=true;
+        }
         recoveryFocus=item.error??(item.review?item.focus:undefined);
         continue;
       }
       // Direct reviews refresh evidence but cannot replace distinct tutoring sessions.
       if(!item.review&&item.time-lastPass>=DAY){spacedPasses++;lastPass=item.time;}
+      // A later perfect score demonstrates recovery on that check only.
+      // Failed outcomes sort last at equal timestamps, so ties cannot erase difficulty.
+      if(priorDifficulty) recovered=true;
+      firstFailedCheck=undefined;repeatedDifficulty=false;
       needsReview=false;recoveryFocus=undefined;
     }
     // A retry waits 24 hours. Successful initial checks and recovery checks
@@ -85,7 +100,10 @@ export function deriveMastery(rows: EvidenceRow[], userId: string, now: number):
     if(lastOutcome&&dueAt!==null&&reviewKind)anchors.push({id:lastOutcome.id,sessionId:lastOutcome.sessionId,family,dueAt,kind:reviewKind,focus:recoveryFocus});
     const consistent=spacedPasses>=3&&!needsReview&&!reviewDue;
     const status:EvidenceStatus=!lastOutcome?"not_yet_checked":needsReview?"review_needed":reviewDue?"review_due":consistent?"consistent":"building";
-    return {family,label:FAMILY_LABELS[family],status,spacedPasses,nextDifficulty:consistent?"challenge":"standard",
+    const gapEvidence:GapEvidence=!lastOutcome?"not_assessed":needsReview
+      ?repeatedDifficulty?"repeated_difficulty":"recent_difficulty"
+      :recovered?"recovery_observed":"no_current_difficulty";
+    return {family,label:FAMILY_LABELS[family],status,gapEvidence,spacedPasses,nextDifficulty:consistent?"challenge":"standard",
       reviewDue,daysUntilReview:dueAt===null?null:Math.max(0,Math.ceil((dueAt-now)/DAY)),reviewKind,
       reviewFocus:recoveryFocus?ERROR_LABELS[recoveryFocus]:null,lastReview};
   });
