@@ -14,7 +14,7 @@ function load(path, resolve = req) {
   new Function('exports','require',source)(exports,resolve);
   return exports;
 }
-const { guestLessons, initialGuestProgress, advanceGuestLesson, guestChecks, initialGuestJourney, advanceGuestJourney } = load('src/lib/guestLessons.ts');
+const { guestLessons, initialGuestProgress, advanceGuestLesson, guestChecks, guestFollowups, guestFollowupKind, initialGuestJourney, advanceGuestJourney } = load('src/lib/guestLessons.ts');
 const { accountWorkspaceUser, accountWorkspaceAuthorization } = load('src/lib/accountWorkspace.ts');
 
 test('all curated lessons have unique fixed choices, valid answers and complete walkthroughs', () => {
@@ -25,7 +25,12 @@ test('all curated lessons have unique fixed choices, valid answers and complete 
     assert.deepEqual(lesson.steps.map(x => x.correct), expected[lesson.id]);
     let state = initialGuestProgress();
     for (const [index, step] of lesson.steps.entries()) {
-      assert.ok(step.hint && step.explanation && step.prompt);
+      assert.ok(step.cue && step.hint && step.explanation && step.prompt);
+      assert.notEqual(step.cue,step.hint);
+      assert.equal(step.choiceFeedback.length,step.choices.length);
+      assert.equal(step.choiceFeedback[step.correct],null);
+      assert.equal(new Set(step.choiceFeedback).size,step.choices.length);
+      assert.ok(step.choiceFeedback.every((feedback,i)=> i===step.correct || (typeof feedback==="string" && feedback.length>12)));
       assert.equal(new Set(step.choices).size,step.choices.length);
       assert.equal(state.step,index);
       assert.equal(advanceGuestLesson(lesson,state,{type:'next'}), state);
@@ -34,8 +39,14 @@ test('all curated lessons have unique fixed choices, valid answers and complete 
       }
       state = advanceGuestLesson(lesson,state,{type:'hint'});
       assert.equal(state.hintVisible,true);
+      assert.equal(state.hintDepth,1);
+      state = advanceGuestLesson(lesson,state,{type:"moreHelp"});
+      assert.equal(state.hintDepth,2);
+      assert.equal(advanceGuestLesson(lesson,state,{type:"moreHelp"}),state);
       state = advanceGuestLesson(lesson,state,{type:'choose',choice:(step.correct+1)%step.choices.length});
       assert.equal(state.feedback,'retry');
+      assert.equal(state.lastChoice,(step.correct+1)%step.choices.length);
+      assert.equal(advanceGuestLesson(lesson,state,{type:'choose',choice:state.lastChoice}),state);
       assert.equal(advanceGuestLesson(lesson,state,{type:'next'}),state);
       state = advanceGuestLesson(lesson,state,{type:'choose',choice:step.correct});
       assert.equal(state.feedback,'correct');
@@ -43,6 +54,8 @@ test('all curated lessons have unique fixed choices, valid answers and complete 
       state = advanceGuestLesson(lesson,state,{type:'next'});
       assert.equal(state.hintVisible,false);
       assert.equal(state.feedback,'none');
+      assert.equal(state.lastChoice,null);
+      assert.equal(state.hintDepth,1);
     }
     assert.equal(state.step,lesson.steps.length);
     assert.equal(advanceGuestLesson(lesson,state,{type:'next'}),state);
@@ -56,7 +69,7 @@ test('guest route renders without a network, account, data collection, or AI dep
     react: React, 'react/jsx-runtime': req('react/jsx-runtime'),
     'next/link': {default: ({children,prefetch,...props}) => React.createElement('a',props,children)},
     '@/components/BrandLogo': {default: () => React.createElement('span',null,'StepWise')},
-    '@/lib/guestLessons': {guestLessons,initialGuestProgress,advanceGuestLesson,guestChecks,initialGuestJourney,advanceGuestJourney}
+    '@/lib/guestLessons': {guestLessons,initialGuestProgress,advanceGuestLesson,guestChecks,guestFollowups,guestFollowupKind,initialGuestJourney,advanceGuestJourney}
   };
   const GuestPractice = load('src/app/try/GuestPractice.tsx', id => {
     assert.ok(Object.hasOwn(allowed,id),'unexpected import: '+id);
@@ -149,4 +162,54 @@ test('hint toggle preserves answer state and does not advance or award mastery',
   assert.equal(advanceGuestJourney(shown,{type:'hint'}),shown);
   const hidden=advanceGuestJourney(shown,{type:'hideHint'});
   assert.deepEqual(hidden,retry);
+});
+
+test("every first fresh result selects an appropriate distinct practice item, with one locked response",()=>{
+  for(const id of ["unknown","__proto__","toString"]) assert.equal(guestFollowupKind(id,0),null);
+  const expected = { arithmetic: ["19","17"], fractions: ["3/8","5/6 cup"], algebra: ["x = 5","$5"], geometry: ["24 cm²","27 cm²"] };
+  for(const [index,lesson] of guestLessons.entries()){
+    const check=guestChecks[lesson.id];
+    for(const success of [false,true]){
+      let state=advanceGuestJourney(initialGuestJourney(),{type:"topic", index});
+      const other=state.topics[(index+1)%guestLessons.length];
+      assert.equal(advanceGuestJourney(state,{type:"startFollowup"}),state);
+      for(const step of lesson.steps){
+        state=advanceGuestJourney(state,{type:"hint"});
+        state=advanceGuestJourney(state,{type:"moreHelp"});
+        state=advanceGuestJourney(state,{type:"choose",choice:(step.correct+1)%step.choices.length});
+        state=advanceGuestJourney(state,{type:"choose",choice:step.correct});
+        state=advanceGuestJourney(state,{type:"next"});
+      }
+      assert.equal(guestFollowupKind(lesson.id,null),null);
+      assert.equal(guestFollowupKind(lesson.id,-1),null);
+      assert.equal(guestFollowupKind(lesson.id,NaN),null);
+      assert.equal(advanceGuestJourney(state,{type:"startFollowup"}),state);
+      const choice=success?check.correct:(check.correct+1)%check.choices.length;
+      state=advanceGuestJourney(state,{type:"check",choice});
+      const kind=guestFollowupKind(lesson.id,state.topics[index].answer);
+      assert.equal(kind,success?"apply":"reinforce");
+      const question=guestFollowups[lesson.id][kind];
+      assert.notEqual(question.prompt,check.prompt);
+      assert.notEqual(question.prompt,lesson.problem);
+      assert.equal(new Set(question.choices).size,3);
+      assert.equal(question.choices[question.correct],expected[lesson.id][success?1:0]);
+      assert.equal(advanceGuestJourney(state,{type:"followup",choice:question.correct}),state);
+      state=advanceGuestJourney(state,{type:"startFollowup"});
+      assert.equal(state.topics[index].followupStarted,true);
+      assert.equal(advanceGuestJourney(state,{type:"startFollowup"}),state);
+      for(const choice of [-1,3,NaN,0.5])assert.equal(advanceGuestJourney(state,{type:"followup",choice}),state);
+      state=advanceGuestJourney(state,{type:"followup",choice:question.correct});
+      assert.equal(state.topics[index].followupAnswer,question.correct);
+      assert.equal(advanceGuestJourney(state,{type:"followup",choice:(question.correct+1)%3}),state);
+      const completed=state.topics[index];
+      state=advanceGuestJourney(state,{type:"topic",index:(index+1)%guestLessons.length});
+      assert.deepEqual(state.topics[state.selected],other);
+      state=advanceGuestJourney(state,{type:"topic",index});
+      assert.deepEqual(state.topics[index],completed);
+      state=advanceGuestJourney(state,{type:"reset"});
+      assert.equal(state.topics[index].followupStarted,false);
+      assert.equal(state.topics[index].followupAnswer,null);
+      assert.deepEqual(state.topics[(index+1)%guestLessons.length],other);
+    }
+  }
 });
