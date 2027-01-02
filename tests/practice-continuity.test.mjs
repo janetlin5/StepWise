@@ -555,3 +555,41 @@ test('unverified pin and non-exact action retain normal guarded routing',async()
   assert.equal(calls.length,2);
   assert.ok(actions.includes('dispatch'));
 });
+
+test('owned session reexplanation rotates bounded strategy, honors explicit preference and never grants completion',async()=>{
+  process.env.OPENAI_API_KEY='test-only';
+  const currentProblem='Solve 3x + 5 = 17.';
+  const row={pinned_problem:currentProblem,tutor_thread:{supportStrategy:{version:'support-v1',strategy:'concept'}},metadata:{}};
+  const calls=[],actions=[],memoryEvents=[],owners=[];
+  const db={from(){const q={select(){return q},eq(k,v){if(k==='user_id')owners.push(v);return q},maybeSingle:async()=>({data:row,error:null}),insert:async()=>({error:null}),update(value){Object.assign(row,value);return q},then(resolve){resolve({error:null})}};return q;}};
+  const route=harness(async input=>{
+    calls.push(input);
+    return (async function*(){
+      yield {choices:[{delta:{content:'Consider a smaller piece of the equation.'},finish_reason:'stop'}]};
+      yield {choices:[],model:input.model,usage:{prompt_tokens:20,completion_tokens:10}};
+    })();
+  },{db,actions,memoryEvents});
+  const body={currentProblem,message:'Explain this a different way.',mode:'general',sessionId:'11111111-1111-4111-8111-111111111111'};
+  for(const [strategy,pattern] of [['parallel_example',/short parallel worked example/],['visual_model',/text-based representation/],['micro_step',/one smaller substep/],['concept',/specific idea in plain language/]]){
+    const result=await route.POST(request(body));
+    assert.equal(result.status,200);
+    assert.match(await result.text(),/event: done/);
+    assert.deepEqual(row.tutor_thread.supportStrategy,{version:'support-v1',strategy});
+    assert.match(calls.at(-1).messages.at(-1).content,pattern);
+  }
+  const visual=await route.POST(request({...body,mode:'hint',hintLevel:'visual_model',message:'Show a visual explanation.'}));
+  assert.match(await visual.text(),/event: done/);
+  assert.equal(row.tutor_thread.supportStrategy.strategy,'visual_model');
+  assert.match(calls.at(-1).messages.at(-1).content,/Visual explanation: use an accurate text-based/);
+  const newProblem=await route.POST(request({...body,currentProblem:'Solve 2x + 1 = 9.'}));
+  assert.match(await newProblem.text(),/event: done/);
+  assert.equal(row.tutor_thread.supportStrategy.strategy,'parallel_example');
+  assert.ok(owners.length>0 && owners.every(owner=>owner==='owner'));
+  assert.ok(memoryEvents.every(event=>event.tutoringState!=='COMPLETION' && event.completedProblem!==true));
+  const count=calls.length,actionCount=actions.length;
+  const bad=await route.POST(request({...body,mode:'hint',hintLevel:'__proto__'}));
+  assert.equal(bad.status,400);
+  assert.equal(calls.length,count);
+  assert.equal(actions.length,actionCount);
+  assert.equal(calls.length,6);
+});

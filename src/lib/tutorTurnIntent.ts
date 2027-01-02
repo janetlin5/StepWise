@@ -6,8 +6,12 @@ export function isTutorExplanationRequest(text: string): boolean {
   return /\bwhy\b|\bexplain\b|walk me through|show (?:me )?(?:why|how)|\bhow (?:did|do|does|can|should|is|are)\b|\b(?:what (?:is|are|does)|reasoning|understand|confused)\b/i.test(text);
 }
 
+export function isTutorReexplanationRequest(text: string): boolean {
+  return /\b(?:explain (?:it |this |that )?(?:differently|another way|a different way|in (?:a different|another) way)|(?:show|teach) (?:me )?(?:another|a different) way|(?:that|this|your explanation) (?:didn['’]t|did not|doesn['’]t|does not) (?:help|make sense|work)|(?:still (?:don['’]t|do not) (?:understand|get it)|still (?:stuck|confused)))\b/i.test(text);
+}
+
 export function isTutorConfusion(text: string): boolean {
-  return /\bi (?:don['’]t|do not) (?:know|understand|get it)\b|\bidk\b|\b(?:stuck|confused|lost|not sure|no idea|overwhelmed)\b/i.test(text);
+  return isTutorReexplanationRequest(text) || /\bi (?:don['’]t|do not) (?:know|understand|get it)\b|\bidk\b|\b(?:stuck|confused|lost|not sure|no idea|overwhelmed)\b/i.test(text);
 }
 
 /** Require a concrete request to create or try a new exercise, not a topic keyword. */

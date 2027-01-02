@@ -43,7 +43,7 @@ def session(uid):
 
 def run(local):
     accounts = {uid: session(uid) for uid in (A, B)}
-    auth_calls, unexpected, errors, loads = [], [], [], []
+    auth_calls, unexpected, errors, loads, support_calls = [], [], [], [], []
     challenge = None
     def handle(route):
         nonlocal challenge
@@ -100,6 +100,15 @@ def run(local):
                     reply({"session": item, "messages": [{"id": CHAT, "role": "assistant", "content": name, "created_at": item["started_at"]}]})
                 else:
                     reply({"conversations": [item]})
+            elif path == "/api/demo-help" and method == "POST":
+                body = request.post_data_json
+                assert request.headers.get("authorization") == "Bearer " + accounts[A]["access_token"]
+                assert body["message"] == "Explain this a different way." and body["mode"] == "general"
+                assert body["currentProblem"] == "Account A synthetic chat"
+                assert "Private unsent synthetic draft" not in json.dumps(body)
+                assert request.headers.get("idempotency-key")
+                support_calls.append(body["mode"])
+                reply({"message": "Try using a balance model for the same step.", "sessionId": CHAT})
             elif path.startswith("/api/"):
                 unexpected.append((method, origin, path))
                 route.abort()
@@ -205,6 +214,15 @@ def run(local):
         page.wait_for_timeout(500)  # allow a forbidden repeat request to surface
         expect(draft).to_have_value("Private unsent synthetic draft")
         assert loads.count(A) == 1
+        page.get_by_role("button", name="Hints", exact=True).click()
+        expect(page.get_by_role("button", name="Visual Explanation", exact=True)).to_be_visible()
+        expect(page.get_by_role("button", name="Explain a different way", exact=True)).to_be_enabled()
+        assert not support_calls, "Opening the support menu must not dispatch"
+        page.get_by_role("button", name="Explain a different way", exact=True).click()
+        expect(page.get_by_text("Try using a balance model for the same step.", exact=True)).to_be_visible()
+        expect(draft).to_have_value("Private unsent synthetic draft")
+        assert support_calls == ["general"]
+        print("PASS: explicit explanation preference, one synthetic request, unsent draft preserved", flush=True)
         publish("SIGNED_OUT", None)
         expect(page.get_by_role("status")).to_contain_text("requires an eligible account")
         expect(draft).to_have_count(0)

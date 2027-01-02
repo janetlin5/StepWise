@@ -1,26 +1,60 @@
-import { isTutorConfusion, isTutorExplanationRequest } from "./tutorTurnIntent";
+import { isTutorConfusion, isTutorExplanationRequest, isTutorReexplanationRequest } from "./tutorTurnIntent";
 import type { TutoringMode, TutoringSignals } from "./tutoringState";
 
-export type SupportLevel = "tiny" | "bigger" | "similar_example" | "explain_concept" | "reveal_next_step";
+export type SupportLevel = "tiny" | "bigger" | "similar_example" | "explain_concept" | "visual_model" | "reveal_next_step";
+export const REEXPLAIN_PROMPT = "Explain this a different way.";
+const STRATEGIES = ["concept", "parallel_example", "visual_model", "micro_step"] as const;
+export type SupportStrategy = typeof STRATEGIES[number];
+export type SupportPlan = Readonly<{strategy: SupportStrategy; guidance: string}>;
+const STRATEGY_GUIDANCE: Record<SupportStrategy,string> = {
+  concept: "Explain the specific idea in plain language, including why the operation or rule works.",
+  parallel_example: "Use a short parallel worked example with different givens, then connect one step back to the active problem. Never solve the target in the example.",
+  visual_model: "Use an accurate text-based representation, such as a balance, number line, grouped quantities, labeled parts or a short table, only if it fits the concept. Otherwise use a concrete analogy. Do not invent a diagram, image, graph values or unsupported givens.",
+  micro_step: "Demonstrate one smaller substep with the necessary intermediate reasoning, then let the student continue. Do not restart or give the full solution.",
+};
+const LEVEL_STRATEGY: Record<SupportLevel,SupportStrategy> = {
+  tiny:"micro_step",bigger:"micro_step",similar_example:"parallel_example",explain_concept:"concept",visual_model:"visual_model",reveal_next_step:"micro_step",
+};
+export function isSupportStrategy(value:unknown):value is SupportStrategy {
+  return typeof value === "string" && STRATEGIES.includes(value as SupportStrategy);
+}
 
-/** Coaching preferences and difficulty signals never establish learning evidence. */
-export function resolveSupportGuidance(mode: TutoringMode, message: string, signals: TutoringSignals, level?: SupportLevel): string | null {
+/** Reuse only a prior server-selected strategy from the same stored problem. */
+export function priorSupportStrategy(thread:unknown, storedPin:string|null, problem:string):SupportStrategy|undefined {
+  if (!storedPin || storedPin !== problem.trim() || !thread || typeof thread !== "object" || Array.isArray(thread)) return undefined;
+  const entry=(thread as {supportStrategy?:unknown}).supportStrategy;
+  if (!entry || typeof entry !== "object" || Array.isArray(entry)) return undefined;
+  const record=entry as {version?:unknown;strategy?:unknown};
+  return record.version==="support-v1" && isSupportStrategy(record.strategy) ? record.strategy : undefined;
+}
+
+/** Pacing and preferences are not learning evidence. Never override answer checking or practice generation. */
+export function selectSupportPlan(mode:TutoringMode, message:string, signals:TutoringSignals, level?:SupportLevel, prior?:SupportStrategy):SupportPlan|null {
   if (mode === "check_work" || mode === "generate_practice") return null;
-  if (mode === "hint" && level) {
-    return "The selected hint level is the student's explicit preference. Honor it over inferred pacing or escalation. Never give more help than requested. An example must use a different problem.";
+  // Explicit UI selection must never be automatically escalated.
+  if (mode === "hint" && level && Object.hasOwn(LEVEL_STRATEGY,level)) {
+    return {strategy:LEVEL_STRATEGY[level],guidance:"The selected hint level is the student's explicit preference. Honor it over inferred pacing or escalation. Never give more help than requested. An example must use a different problem."};
   }
-  if (mode === "next_step") return "Show the next actionable step directly, without requiring a guess first. Do not reveal the full solution.";
+  if (mode === "next_step") return {strategy:"micro_step",guidance:"Show the next actionable step directly, without requiring a guess first. Do not reveal the full solution."};
   const repeated = (signals.hintRequests ?? 0) >= 2 || (signals.incorrectAttempts ?? 0) >= 2;
-  if (isTutorConfusion(message)) {
-    return repeated
-      ? "Repeated help or difficulty is a pacing cue only. Change the approach: give a short parallel worked example or demonstrate one micro-step, then let the student try. Do not repeat the same question or infer a misconception. At most one optional focused question."
-      : "Acknowledge confusion briefly and explain one concrete idea before asking one optional focused question. Do not require the student to identify what they do not understand before offering help.";
+  const different = isTutorReexplanationRequest(message);
+  const confused = isTutorConfusion(message);
+  // A concrete why/how question needs a direct answer, even after difficulty.
+  if (!different && /^(?:(?:please|can you|could you)\s+)*(?:why\b|how (?:did|do|does|can|should|is|are)\b|explain\b|show (?:me )?(?:why|how)\b)/i.test(message.trim())) {
+    return {strategy:"concept",guidance:"Answer the specific why/how question directly before inviting the student to apply the idea. Do not substitute a quiz for an explanation."};
   }
-  if (isTutorExplanationRequest(message)) return "Answer the specific why/how question directly before inviting the student to apply the idea. Do not substitute a quiz for an explanation.";
-  if (mode === "hint" || repeated) return repeated
-    ? "Change the scaffolding: demonstrate a small analogous step or provide a concrete worked micro-step, then offer one focused prompt. Do not repeat the same question."
-    : "Offer one small, actionable hint without giving the answer.";
+  if (different || (confused && (repeated || prior)) || (mode === "hint" && repeated)) {
+    const strategy = isSupportStrategy(prior) ? STRATEGIES[(STRATEGIES.indexOf(prior)+1)%STRATEGIES.length] : "parallel_example";
+    return {strategy,guidance:"Change the approach, not just the wording. "+STRATEGY_GUIDANCE[strategy]+" Address the same point of confusion. Repeated difficulty is a pacing cue, not a diagnosis. At most one optional focused question."};
+  }
+  if (confused) return {strategy:"concept",guidance:"Acknowledge confusion briefly and explain one concrete idea before asking one optional focused question. Do not require the student to identify what they do not understand before offering help."};
+  if (isTutorExplanationRequest(message)) return {strategy:"concept",guidance:"Answer the specific why/how question directly before inviting the student to apply the idea. Do not substitute a quiz for an explanation."};
+  if (mode === "hint") return {strategy:"micro_step",guidance:"Offer one small, actionable hint without giving the answer."};
   return null;
+}
+
+export function resolveSupportGuidance(mode:TutoringMode, message:string, signals:TutoringSignals, level?:SupportLevel, prior?:SupportStrategy):string|null {
+  return selectSupportPlan(mode,message,signals,level,prior)?.guidance??null;
 }
 
 /**

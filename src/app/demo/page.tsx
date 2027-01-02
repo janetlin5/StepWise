@@ -5,6 +5,7 @@ import { containsDirectIdentifier, hasExplicitDistress, DISTRESS_NOTICE, PRIVACY
 import { accountWorkspaceUser, accountWorkspaceAuthorization } from "@/lib/accountWorkspace";
 import { clearAnonymousTranscript } from "@/lib/anonymousTranscript";
 import { getHomeworkReadingRegions, getHomeworkImageSize, HOMEWORK_IMAGE_ACCEPT, homeworkImageSelectionError } from "@/lib/homeworkImage";
+import { REEXPLAIN_PROMPT, type SupportLevel } from "@/lib/tutorSupport";
 import { inferTutorTurnMode, isTutorConfusion } from "@/lib/tutorTurnIntent";
 import Link from "next/link";
 import { readTutorStream, TutorStreamError } from "@/lib/tutorStreamClient";
@@ -48,12 +49,7 @@ type PracticeOptions = {
   remediationAttempt?: string;
 };
 
-type HintLevel =
-  | "tiny"
-  | "bigger"
-  | "similar_example"
-  | "explain_concept"
-  | "reveal_next_step";
+type HintLevel = SupportLevel;
 
 type HomeworkAnalysisResponse = {
   message?: string;
@@ -338,6 +334,11 @@ const hintOptions: Array<{
     label: "Explain Concept",
     level: "explain_concept",
     prompt: "Explain the concept behind this step.",
+  },
+  {
+    label: "Visual Explanation",
+    level: "visual_model",
+    prompt: "Explain this step using a simple visual model or concrete analogy.",
   },
   {
     label: "Reveal Next Step",
@@ -1552,6 +1553,7 @@ function AccountTutor({ expectedUserId }: { expectedUserId: string }) {
       if (options.hintLevel === "explain_concept") {
         return "Explaining the concept...";
       }
+      if (options.hintLevel === "visual_model") return "Finding a clearer representation...";
       if (options.hintLevel === "reveal_next_step") {
         return "Revealing just the next step...";
       }
@@ -2498,6 +2500,15 @@ function AccountTutor({ expectedUserId }: { expectedUserId: string }) {
       setStreamingMessageId(null);
       setIsThinking(false);
     }
+  }
+
+  function handleReexplain() {
+    if (tutorRequestLock.current || isTutorRequestPending || isThinking || !canUseDemo()) return;
+    if (!(currentProblem.trim() || problem.trim()) || isLoadingConversation || isExtracting || independentCheck?.status === "pending") return;
+    setHintMenuOpen(false);
+    // An explicit new request; leave the student's unsent draft alone.
+    addMessage("user", REEXPLAIN_PROMPT);
+    void requestTutorHelp("general", REEXPLAIN_PROMPT);
   }
 
   function handleHint(level: HintLevel = "tiny") {
@@ -3454,8 +3465,15 @@ function AccountTutor({ expectedUserId }: { expectedUserId: string }) {
                     <p className="mb-2 text-xs font-semibold uppercase text-slate-400">
                       Guided hints
                     </p>
-                    <p className="mb-2 text-xs text-slate-600">Choose how much support you want. Hints don’t count as independent mastery.</p>
+                    <p className="mb-2 text-xs text-slate-600">Choose how much or what kind of support you want. Each request uses a tutoring turn. Hints don’t count as independent mastery.</p>
                     <div className="flex flex-wrap gap-1.5">
+                      {(currentProblem.trim() || problem.trim()) && (
+                        <button type="button" onClick={handleReexplain}
+                          disabled={!accessReady || isThinking || isTutorRequestPending || usageLimitReached || isExtracting || independentCheck?.status === "pending"}
+                          className="rounded-full bg-cyan-100 px-3 py-2 text-xs font-semibold text-cyan-900 hover:bg-cyan-200 disabled:opacity-50">
+                          Explain a different way
+                        </button>
+                      )}
                       {hintOptions.map((hint) => (
                         <button
                           key={hint.level}
@@ -3520,6 +3538,7 @@ function AccountTutor({ expectedUserId }: { expectedUserId: string }) {
 
                   <div className="flex flex-wrap gap-1.5">
                     <button
+                      aria-expanded={hintMenuOpen}
                       onClick={() => setHintMenuOpen((isOpen) => !isOpen)}
                       disabled={!accessReady || isThinking || isTutorRequestPending || usageLimitReached}
                       className="rounded-full bg-cyan-50 px-3.5 py-1.5 text-sm font-semibold text-cyan-800 transition hover:-translate-y-0.5 hover:bg-cyan-100 disabled:cursor-not-allowed disabled:text-slate-400"

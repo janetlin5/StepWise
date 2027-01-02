@@ -11,7 +11,7 @@ import type { LinearErrorPattern } from "@/lib/coordinateGrading";
 import { evaluateCoordinateAnswer, isCoordinateCheck } from "@/lib/coordinateGrading";
 import { hasProposedNumericAnswer } from "@/lib/answerCheckIntent";
 import { inferTutorTurnMode, isTutorExplanationRequest, isTutorConfusion } from "@/lib/tutorTurnIntent";
-import { buildLinearParallelExample, resolveSupportGuidance } from "@/lib/tutorSupport";
+import { buildLinearParallelExample, selectSupportPlan, priorSupportStrategy, type SupportPlan, type SupportLevel } from "@/lib/tutorSupport";
 import { createTutorStream } from "@/lib/tutorStreamServer";
 import OpenAI from "openai";
 import { NextResponse } from "next/server";
@@ -97,12 +97,7 @@ type DemoHelpRequest = {
   worksheetContext?: WorksheetContext | null;
 };
 
-type HintLevel =
-  | "tiny"
-  | "bigger"
-  | "similar_example"
-  | "explain_concept"
-  | "reveal_next_step";
+type HintLevel = SupportLevel;
 
 type AnswerEvaluationVerdict =
   | "correct"
@@ -165,6 +160,8 @@ const hintInstructions: Record<HintLevel, string> = {
     "Similar Example: show a very small parallel example with different numbers, then return to the student's problem with a question. Do not solve the student's problem.",
   explain_concept:
     "Explain Concept: briefly explain the underlying idea or why the method works, then ask the student to apply it.",
+  visual_model:
+    "Visual explanation: use an accurate text-based diagram, number line, balance model or labeled quantities if appropriate. If not, use a concrete analogy. Keep the explanation to one idea; do not solve the whole problem.",
   reveal_next_step:
     "Reveal Next Step: reveal only the next single step, not the full solution. Then ask the student what the expression/equation becomes.",
 };
@@ -229,6 +226,7 @@ function getAdaptiveGuidance({
   learningProfile,
   tutoringSignals,
   hintLevel,
+  supportPlan,
   tutoringState,
 }: {
   mode: DemoHelpMode;
@@ -236,13 +234,14 @@ function getAdaptiveGuidance({
   learningProfile: Partial<LearningProfile>;
   tutoringSignals: TutoringSignals;
   hintLevel?: HintLevel;
+  supportPlan: SupportPlan | null;
   tutoringState: TutoringState;
 }) {
   const answerCheckIntent = mode === "check_work";
   const soundsStuck = isTutorConfusion(studentMessage) ||
     (tutoringSignals.hintRequests ?? 0) >= 2 ||
     (tutoringSignals.incorrectAttempts ?? 0) >= 2;
-  const support = resolveSupportGuidance(mode, studentMessage, tutoringSignals, hintLevel);
+  const support = supportPlan?.guidance;
   const seemsClose = answerCheckIntent;
   const seemsAdvanced =
     !soundsStuck &&
@@ -345,6 +344,10 @@ export async function POST(request: Request) {
         { message: "Unsupported tutoring mode." },
         { status: 400 }
       );
+    }
+
+    if (body.hintLevel !== undefined && (typeof body.hintLevel !== "string" || !Object.hasOwn(hintInstructions,body.hintLevel))) {
+      return NextResponse.json({message:"Unsupported hint level."},{status:400});
     }
 
     const studentMessage = body.message?.trim() || "No student message provided.";
@@ -469,6 +472,7 @@ export async function POST(request: Request) {
 
     mark("usage_check");
     let storedPracticePin: string | null = null;
+    let storedTutorThread: unknown = null;
     if (user && activeSessionId && (!worksheetContext || targetedRequest)) {
       try {
         const supabase = createSupabaseServerClient(accessToken);
@@ -482,6 +486,7 @@ export async function POST(request: Request) {
         if (sessionReadError && targetedRequest) throw new ApiInputError("Unable to verify the active practice context. Please try again.", 503);
         const storedPin = session?.pinned_problem ?? session?.current_problem;
         storedPracticePin = !sessionReadError && typeof storedPin === "string" ? storedPin.trim() : null;
+        storedTutorThread = !sessionReadError ? session?.tutor_thread : null;
         worksheetContext = worksheetContext ?? getStoredWorksheetContext(session);
       } catch {
         console.error("Worksheet context load error:");
@@ -637,12 +642,15 @@ export async function POST(request: Request) {
         example: problemMemory.extractedText.slice(0, 120),
       })) ?? [];
     const compactSignals = compactTutoringSignals(tutoringSignals);
+    const supportPlan = selectSupportPlan(mode, studentMessage, tutoringSignals, mode === "hint" ? hintLevel : undefined,
+      !worksheetContext && !referencedWorksheetProblem ? priorSupportStrategy(storedTutorThread,storedPracticePin,problem) : undefined);
     const adaptiveGuidance = getAdaptiveGuidance({
       mode,
       studentMessage,
       learningProfile,
       tutoringSignals,
       hintLevel,
+      supportPlan,
       tutoringState,
     });
 
@@ -763,6 +771,8 @@ export async function POST(request: Request) {
                 source: "demo_help",
                 messages: savedThreadMessages,
                 worksheetContext: activeWorksheetContext,
+                supportStrategy: supportPlan && !worksheetContext && !referencedWorksheetProblem
+                  ? {version:"support-v1",strategy:supportPlan.strategy} : null,
               },
               metadata: {
                 ...existingMetadata,
@@ -899,8 +909,7 @@ Effective generation mode: ${mode}
 Mode instructions: ${modeInstructions[mode]}
 Tutoring state: ${tutoringState}
 Adaptive guidance: ${adaptiveGuidance}
-Hint level: ${hintLevel ? hintInstructions[hintLevel] : "Not a hint request"}
-Hint escalation: ${mode === "hint" && hintLevel ? "Respect the selected hint level; no automatic escalation." : resolveSupportGuidance(mode, studentMessage, tutoringSignals, hintLevel) ?? getHintEscalationInstructions(hintEscalationLevel)}
+Hint escalation: ${supportPlan ? "Follow current-turn adaptive guidance above; no additional escalation." : getHintEscalationInstructions(hintEscalationLevel)}
 Practice topic: ${practiceTopic}
 Practice difficulty: ${practiceDifficulty}
 Practice style/type: ${practiceType}
